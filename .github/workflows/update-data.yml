@@ -1,4 +1,4 @@
-name: Update data (releases, shaders, bezels)
+name: Update Releases Data
 
 on:
   schedule:
@@ -18,7 +18,7 @@ jobs:
       - name: Get latest 5 releases (sorted by date)
         id: get_releases
         run: |
-          curl -H "Accept: application/vnd.github.v3+json" \
+          curl -s -H "Accept: application/vnd.github.v3+json" \
                -H "Authorization: Bearer ${{ github.token }}" \
                https://api.github.com/repos/${{ github.repository }}/releases?per_page=5 \
                | jq '[.[] | {tag: .tag_name, fecha: .published_at, descripcion: .body}] | sort_by(.fecha) | reverse' \
@@ -26,57 +26,25 @@ jobs:
           echo "Content of docs/releases.json:"
           cat docs/releases.json
 
-      - name: Get shaders (.glsl)
+      - name: Validate JSON file
         run: |
-          if [ -d "shaders" ]; then
-            curl -H "Accept: application/vnd.github.v3+json" \
-                 -H "Authorization: Bearer ${{ github.token }}" \
-                 https://api.github.com/repos/${{ github.repository }}/contents/shaders \
-                 | jq '[.[] | select(.name | endswith(".glsl")) | .name]' \
-                 > docs/shaders.json
-          else
-            echo '[]' > docs/shaders.json
+          if ! jq empty docs/releases.json 2>/dev/null; then
+            echo "❌ Error: docs/releases.json is not a valid JSON"
+            exit 1
           fi
-          echo "Content of docs/shaders.json:"
-          cat docs/shaders.json
-
-      - name: Get bezels (.png)
-        run: |
-          if [ -d "bezels" ]; then
-            curl -H "Accept: application/vnd.github.v3+json" \
-                 -H "Authorization: Bearer ${{ github.token }}" \
-                 https://api.github.com/repos/${{ github.repository }}/contents/bezels \
-                 | jq '[.[] | select(.name | endswith(".png")) | .name]' \
-                 > docs/bezels.json
-          else
-            echo '[]' > docs/bezels.json
+          if [ "$(jq length docs/releases.json)" -eq 0 ] 2>/dev/null; then
+            echo "⚠️ Warning: docs/releases.json is empty."
           fi
-          echo "Content of docs/bezels.json:"
-          cat docs/bezels.json
-
-      - name: Validate JSON files
-        run: |
-          for file in docs/releases.json docs/shaders.json docs/bezels.json; do
-            if ! jq empty "$file" 2>/dev/null; then
-              echo "❌ Error: $file is not a valid JSON"
-              exit 1
-            fi
-            # Check if file is empty or just empty array
-            if [ "$(jq length "$file")" -eq 0 ] 2>/dev/null; then
-              echo "⚠️ Warning: $file is empty (or empty array). This may be normal if there are no releases/shaders/bezels."
-            fi
-          done
-          echo "✅ All JSON files are valid."
+          echo "✅ releases.json is valid."
 
       - name: Commit and push if changed
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/releases.json docs/shaders.json docs/bezels.json
-          # Only commit if there are changes
+          git add docs/releases.json
           if git diff --staged --quiet; then
             echo "ℹ️ No changes to commit."
           else
-            git commit -m "Update $(date +'%Y-%m-%d %H:%M')"
+            git commit -m "Update releases data ($(date +'%Y-%m-%d %H:%M'))"
             git push
           fi
