@@ -1,0 +1,116 @@
+{
+  "meta": {
+    "title": "MPV-SW-Capture · Juega tu consola con mínima latencia",
+    "description": "Una aplicación completa impulsada por MPV para Windows. Convierte cualquier capturadora en una experiencia de juego con baja latencia — con shaders, marcos, recortes y más.",
+    "og_title": "MPV-SW-Capture · Juega tu consola con mínima latencia",
+    "og_description": "Una aplicación completa impulsada por MPV para Windows. Juega con cualquier consola HDMI a través de cualquier capturadora con mínima latencia y personalización sin límites."
+  },
+  "nav": {
+    "features": "Funciones",
+    "guides": "Guías",
+    "news": "Noticias",
+    "faq": "FAQ",
+    "readme": "LEEME",
+    "download": "Descargar"
+  },
+  "brand": {
+    "github": "GitHub",
+    "discord": "Discord"
+  },
+  "aria": {
+    "menu": "Menú",
+    "scroll_top": "Volver arriba",
+    "close": "Cerrar",
+    "language_selector": "Selector de idioma"
+  },
+  "hero": {
+    "subtitle": "Una aplicación completa impulsada por MPV para Windows que convierte cualquier capturadora en una experiencia de juego de consola con baja latencia — con shaders, marcos, recortes, temas y personalización sin límites.",
+    "download": "Descargar",
+    "readme": "LEEME",
+    "installation": "Guía de instalación",
+    "support": "Apoyar"
+  },
+  "demo": {
+    "title": "MPV-SW-Capture en acción",
+    "subtitle": "Haz clic en los botones para ver las diferentes funcionalidades, o pausa el modo automático.",
+    "pause": "⏸ Pausar",
+    "play": "▶ Auto",
+    "items": {
+      "menu":             { "label": "Menú",                "title": "Menú Personalizado",    "desc": "Accede a todas las opciones con un clic derecho o ESC. Gestiona shaders, formas, recortes y más." },
+      "fullscreen":       { "label": "Pantalla Completa",   "title": "Pantalla Completa",     "desc": "Cambia de ventana a Pantalla Completa, tan solo haciendo doble clic o en las opciones del menú." },
+      "minimode":         { "label": "Modo Mini",           "title": "Modo Mini",             "desc": "Cambia la ventana a un 30% de la imagen + Siempre Visible. Ideal para tener la pantalla en miniatura activa." },
+      "mirrormode":       { "label": "Modo Espejo",         "title": "Modo Espejo",           "desc": "Invierte horizontalmente el contenido de la pantalla." },
+      "stretchwin":       { "label": "Estirar Ventana",     "title": "Estirar Ventana",       "desc": "Aumenta el ancho de la ventana de 16:9 a 21:9, estirando la imagen." },
+      "recording":        { "label": "Grabación",           "title": "Grabación",             "desc": "Graba tu juego en cualquier momento, con el tiempo definido en el Setup." },
+      "rotation":         { "label": "Rotación",            "title": "Rotación",              "desc": "Rota la ventana en sentido horario o antihorario." },
+      "shader":           { "label": "Shaders",             "title": "Shaders",               "desc": "Aplica efectos visuales únicos: CRT, VHS, y más para darle un toque retro o cinematográfico." },
+      "shape":            { "label": "Formas",              "title": "Formas",                "desc": "Cambia la forma de la ventana para darle un estilo único." },
+      "crop":             { "label": "Recortes",            "title": "Recortes",              "desc": "Recorta parte de la ventana para ajustar el tamaño deseado, basado en NSO u otros." },
+      "bezel":            { "label": "Marcos",              "title": "Marcos",                "desc": "Superpone bordes decorativos para un aspecto auténtico de sistemas clásicos retro." },
+      "shaderbezel":      { "label": "Shader+Marco",        "title": "Shader + Marco",        "desc": "Combina shaders con marcos para un efecto visual más completo." },
+      "shadershapebezel": { "label": "Shader+Forma+Marco",  "title": "Shader + Forma + Marco","desc": "Combina shaders, formas y marcos para el máximo nivel de personalización visual." },
+      "shadercrop":       { "label": "Shader+Recorte",      "title": "Shader + Recorte",      "desc": "Combina shaders con recortes para ajustar la imagen y el efecto visual." },
+      "shadercropform":   { "label": "Shader+Recorte+Forma","title": "Shader + Recorte + Forma","desc": "Combina shaders, recortes y formas para la máxima personalización." },
+      "fitbezel":         { "label": "Ajustar 16:9 a Marco","title": "Ajustar 16:9 a Marco",  "desc": "Ajusta cualquier pantalla 16:9 en un marco sin cortar la imagen." }
+    }
+  },
+  "features": {
+    "title": "Funciones clave",
+    "cards": [
+      { "title": "Mínima latencia",            "desc": "MPV maneja el vídeo y ffplay el audio en paralelo, sincronizados para una respuesta casi instantánea." },
+      { "title": "Cualquier tarjeta de captura", "desc": "Compatible con cualquier tarjeta de captura conectada a tu PC — USB o PCI, básica o de gama alta." },
+      { "title": "Listo para jugar",           "desc": "Descarga, instala y juega en minutos. Sin configuraciones complejas. Conecta tu capturadora, ejecútalo, y disfruta de tu consola con mínima latencia." },
+      { "title": "Menú personalizable",        "desc": "Accede a shaders, marcos, recortes, ajustes de ventana, grabación y más con un clic o tecla." },
+      { "title": "Fácil de usar para Stream",  "desc": "Compatible con OBS, lo que te brinda una excelente experiencia con tus transmisiones." },
+      { "title": "Efectos visuales únicos",    "desc": "Dale un estilo único a tu juego. Shaders y Formas para VHS, CRT, Arcade, Videojuegos y más." },
+      { "title": "Portable",                   "desc": "Copia la carpeta en cualquier ubicación y funciona sin reinstalación. Lleva tu configuración contigo." },
+      { "title": "Grabación y capturas",       "desc": "Graba 30/60/90/120s con buena calidad y pequeño tamaño, o toma capturas instantáneas." },
+      { "title": "Marcos y Recortes",          "desc": "Superpone bordes decorativos o recorta la pantalla al tamaño deseado." },
+      { "title": "Menú multi-idioma",          "desc": "Menú y herramientas completamente traducidos. Añade cualquier idioma vía archivos JSON." }
+    ]
+  },
+  "guides": {
+    "title": "Guías y Personalización",
+    "video":  { "title": "Opciones de video personalizadas", "desc": "Personaliza las opciones de video predeterminadas con los valores que desees.", "link": "Guía de Administrador de Video →" },
+    "bezel":  { "title": "Marcos personalizados",            "desc": "Personaliza los marcos con nuevos que desees agregar.",                     "link": "Guía de Administrador de Marcos →" },
+    "obs":    { "title": "OBS con MPV-SW-Capture",           "desc": "Usa una herramienta para una fácil compatibilidad con OBS.",                 "link": "Guía del Menú de Stream →" },
+    "menu":   { "title": "Guía del Menú",                    "desc": "Una guía más a fondo con todas las opciones disponibles en el menú.",        "link": "Guía del Menú →" },
+    "ffplay": { "title": "Asistente FFPlay Stream",          "desc": "Herramienta SOLO para conectar MPV+FFPlay con OBS.",                         "link": "Guía del Asistente FFPlay Stream →" }
+  },
+  "news": {
+    "title": "Noticias",
+    "loading": "Cargando últimas versiones...",
+    "error": "Error al cargar noticias. Puedes verlas en GitHub.",
+    "no_desc": "Sin descripción",
+    "view_all": "Ver todas las versiones"
+  },
+  "faq": {
+    "title": "Preguntas frecuentes",
+    "cards": [
+      { "title": "¿Por qué usar MPV y no OBS?",                       "desc": "MPV ofrece menor latencia y una personalización más profunda (shaders, marcos, recortes) más adecuada para juegos." },
+      { "title": "¿Necesito USB 3.0?",                                "desc": "Recomendado para mejor calidad y estabilidad, pero no es obligatorio. USB 2.0 funciona con rendimiento inferior." },
+      { "title": "¿Cómo abro el menú cuando inicio el programa?",     "desc": "Haz clic derecho en la ventana y se abrirá el menú. También puedes presionar <kbd>ESC</kbd> en tu teclado — el mouse debe estar sobre la ventana y enfocado." },
+      { "title": "¿Cómo cambio de idioma el menú?",                   "desc": "Haz clic en el badge de idioma en la cabecera del menú, o usa el selector de idioma del Setup." },
+      { "title": "¿Dónde se guardan las capturas y vídeos?",          "desc": "En las carpetas <code>_screenshots</code> y <code>_record</code> dentro de la instalación." }
+    ],
+    "view_full": "Ver FAQ completa →"
+  },
+  "footer": {
+    "project_by": "Proyecto de",
+    "license": "Licencia MIT",
+    "trademark": "Nintendo Switch y Nintendo Switch 2 son marcas de Nintendo Co., Ltd. Este proyecto no está afiliado ni respaldado por Nintendo."
+  },
+  "modal": {
+    "view_github": "Ver en GitHub",
+    "loading": "Cargando...",
+    "error": "Error al cargar el archivo. Intenta abrirlo directamente en GitHub."
+  },
+  "wiki": {
+    "install":    { "title": "Guía de instalación",             "page": "Gu%C3%ADa%E2%80%90Instalaci%C3%B3n" },
+    "video":      { "title": "Guía de Administrador de Video",  "page": "Gu%C3%ADa%E2%80%90Administrador-Video" },
+    "bezel":      { "title": "Guía de Administrador de Marcos", "page": "Gu%C3%ADa%E2%80%90Administrador-Marcos" },
+    "streammenu": { "title": "Guía del Menú de Stream",         "page": "Gu%C3%ADa%E2%80%90Men%C3%BA-de-Stream" },
+    "menuguide":  { "title": "Guía del Menú",                   "page": "Gu%C3%ADa%E2%80%90Men%C3%BA-MSC" },
+    "ffplay":     { "title": "Asistente FFPlay Stream",         "page": "Gu%C3%ADa%E2%80%90Asistente-FFPlay-Stream" }
+  }
+}

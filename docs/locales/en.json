@@ -1,0 +1,116 @@
+{
+  "meta": {
+    "title": "MPV-SW-Capture · Play your console with minimal lag",
+    "description": "A complete application powered by MPV for Windows. Turn any capture card into a low-latency console gaming experience — with shaders, bezels, crops, and more.",
+    "og_title": "MPV-SW-Capture · Play your console with minimal lag",
+    "og_description": "A complete application powered by MPV for Windows. Play any HDMI console through any capture card with minimal latency and endless customization."
+  },
+  "nav": {
+    "features": "Features",
+    "guides": "Guides",
+    "news": "News",
+    "faq": "FAQ",
+    "readme": "README",
+    "download": "Download"
+  },
+  "brand": {
+    "github": "GitHub",
+    "discord": "Discord"
+  },
+  "aria": {
+    "menu": "Menu",
+    "scroll_top": "Back to top",
+    "close": "Close",
+    "language_selector": "Language selector"
+  },
+  "hero": {
+    "subtitle": "A complete application powered by MPV for Windows that turns any capture card into a low-latency console gaming experience — with shaders, bezels, crops, themes, and endless customization.",
+    "download": "Download",
+    "readme": "README",
+    "installation": "Installation Guide",
+    "support": "Support"
+  },
+  "demo": {
+    "title": "MPV-SW-Capture in action",
+    "subtitle": "Click the buttons to explore the different features, or pause the auto-slideshow.",
+    "pause": "⏸ Pause",
+    "play": "▶ Auto",
+    "items": {
+      "menu":             { "label": "Menu",                "title": "Custom Menu",            "desc": "Access all options with a right-click or ESC. Manage shaders, shapes, crops and more." },
+      "fullscreen":       { "label": "Fullscreen",          "title": "Fullscreen",             "desc": "Switch from window to Fullscreen, just by double-clicking or in the menu options." },
+      "minimode":         { "label": "Mini Mode",           "title": "Mini Mode",              "desc": "Switch to a 30% window + Always on Top. Ideal for keeping an active mini preview." },
+      "mirrormode":       { "label": "Mirror Mode",         "title": "Mirror Mode",            "desc": "Horizontally mirror the screen content." },
+      "stretchwin":       { "label": "Stretch Window",      "title": "Stretch Window",         "desc": "Widen the window from 16:9 to 21:9, stretching the image." },
+      "recording":        { "label": "Recording",           "title": "Recording",              "desc": "Record your gameplay at any time, with the time set in the Setup." },
+      "rotation":         { "label": "Rotation",            "title": "Rotation",               "desc": "Rotate the window clockwise or counterclockwise." },
+      "shader":           { "label": "Shaders",             "title": "Shaders",                "desc": "Apply unique visual effects: CRT, VHS, and more for a retro or cinematic look." },
+      "shape":            { "label": "Shapes",              "title": "Shapes",                 "desc": "Change the window shape to give it a unique style." },
+      "crop":             { "label": "Crops",               "title": "Crops",                  "desc": "Crop part of the window to adjust the desired size, based on NSO or others." },
+      "bezel":            { "label": "Bezels",              "title": "Bezels",                 "desc": "Overlay decorative borders for an authentic retro classic system look." },
+      "shaderbezel":      { "label": "Shader+Bezel",        "title": "Shader + Bezel",         "desc": "Combine shaders with bezels for a more complete visual effect." },
+      "shadershapebezel": { "label": "Shader+Shape+Bezel",  "title": "Shader + Shape + Bezel", "desc": "Combine shaders, shapes and bezels for the ultimate visual customization." },
+      "shadercrop":       { "label": "Shader+Crop",         "title": "Shader + Crop",          "desc": "Combine shaders with crops to adjust the image and visual effect." },
+      "shadercropform":   { "label": "Shader+Crop+Shape",   "title": "Shader + Crop + Shape",  "desc": "Combine shaders, crops and shapes for maximum customization." },
+      "fitbezel":         { "label": "Fit 16:9 to Bezel",   "title": "Fit 16:9 to Bezel",      "desc": "Fit any 16:9 screen into a bezel without cutting the image." }
+    }
+  },
+  "features": {
+    "title": "Key features",
+    "cards": [
+      { "title": "Minimal lag",               "desc": "MPV handles video and ffplay handles audio in parallel, synced for near-instant response." },
+      { "title": "Any Capture Card",          "desc": "Compatible with any capture card connected to your PC — USB or PCI, entry-level or high-end." },
+      { "title": "Plug & Play",               "desc": "Download, install and play in minutes. No complex setup. Plug your capture card, launch it, and enjoy your console with minimal lag." },
+      { "title": "Custom menu",               "desc": "Access shaders, bezels, crops, window settings, recording and more with a click or key." },
+      { "title": "Easy to use for Stream",    "desc": "Compatible with OBS, making a great experience with your streams." },
+      { "title": "Unique visual effects",     "desc": "Give a unique style to your game. Shaders and Shapes for VHS, CRT, Arcade, Video Game and more." },
+      { "title": "Portable",                  "desc": "Copy the folder anywhere and it works without reinstallation. Take your config with you." },
+      { "title": "Recording and screenshots", "desc": "Record 30/60/90/120s with good quality and small size, or take instant screenshots." },
+      { "title": "Bezels and Crops",          "desc": "Overlay decorative borders or crop the screen to any desired size." },
+      { "title": "Multi-language menu",       "desc": "Menu and tools fully translated. Add any language via simple JSON files." }
+    ]
+  },
+  "guides": {
+    "title": "Guides & Customization",
+    "video":  { "title": "Customize Video Options",  "desc": "Customize default video options with the options you want.",     "link": "Video Manager Guide →" },
+    "bezel":  { "title": "Customize Bezels",         "desc": "Customize bezels with new ones you want to add.",               "link": "Bezels Manager Guide →" },
+    "obs":    { "title": "OBS with MPV-SW-Capture",  "desc": "Use a tool for easy compatibility with OBS.",                   "link": "Stream Menu Guide →" },
+    "menu":   { "title": "Menu Guide",               "desc": "A further guide with all options available in the menu.",       "link": "Menu Guide →" },
+    "ffplay": { "title": "FFPlay Stream Helper",     "desc": "Tool ONLY for connecting MPV+FFPlay with OBS.",                 "link": "FFPlay Stream Helper Guide →" }
+  },
+  "news": {
+    "title": "News",
+    "loading": "Loading latest releases...",
+    "error": "Error loading news. You can check them on GitHub.",
+    "no_desc": "No description",
+    "view_all": "View all versions"
+  },
+  "faq": {
+    "title": "Frequently asked questions",
+    "cards": [
+      { "title": "Why use MPV instead of OBS?",              "desc": "MPV offers lower latency and deeper customization (shaders, bezels, crops) most suited for gaming." },
+      { "title": "Do I need USB 3.0?",                       "desc": "Recommended for better quality and stability, but not required. USB 2.0 works with lower performance." },
+      { "title": "How do I open the menu when the program starts?", "desc": "Just right-click on the window and the menu will open. You can also press the <kbd>ESC</kbd> key — make sure the mouse is over the window and focused." },
+      { "title": "How do I change the menu language?",       "desc": "Click the language badge in the menu header, or use the Setup tool's language selector." },
+      { "title": "Where are screenshots and videos saved?",  "desc": "In the <code>_screenshots</code> and <code>_record</code> folders inside the installation." }
+    ],
+    "view_full": "View full FAQ →"
+  },
+  "footer": {
+    "project_by": "Project by",
+    "license": "MIT License",
+    "trademark": "Nintendo Switch and Nintendo Switch 2 are trademarks of Nintendo Co., Ltd. This project is not affiliated with or endorsed by Nintendo."
+  },
+  "modal": {
+    "view_github": "View on GitHub",
+    "loading": "Loading...",
+    "error": "Error loading file. Try opening it directly on GitHub."
+  },
+  "wiki": {
+    "install":    { "title": "Installation Guide",    "page": "Guide%E2%80%90Installation" },
+    "video":      { "title": "Video Manager Guide",   "page": "Guide%E2%80%90Video-Manager" },
+    "bezel":      { "title": "Bezel Manager Guide",   "page": "Guide%E2%80%90Bezel-Manager" },
+    "streammenu": { "title": "Stream Menu Guide",     "page": "Guide%E2%80%90Stream-Menu" },
+    "menuguide":  { "title": "MSC Menu Guide",        "page": "Guide%E2%80%90MSC-Menu" },
+    "ffplay":     { "title": "FFPlay Stream Helper",  "page": "Guide%E2%80%90FFPlay-Stream-Helper" }
+  }
+}

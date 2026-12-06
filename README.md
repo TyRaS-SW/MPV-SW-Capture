@@ -142,13 +142,6 @@ You can find the Frequently Asked Questions here:
 
 ---
 
-## 📄 LEEME en Español (Spanish README)
-
-Puedes encontrar este README en Español aquí:  
-**[LEEME](https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/LEEME)**
-
----
-
 ## 💖 Sponsors
 
 If MPV‑SW‑Capture is useful to you, consider supporting development through [GitHub Sponsors](https://github.com/sponsors/TyRaS-SW).  
