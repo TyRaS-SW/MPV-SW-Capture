@@ -118,8 +118,8 @@
     },
     "donate": {
       "title": "Support the project",
-      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/docs/DONATE.md",
-      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/docs/DONATE.md"
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/DONATE.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/DONATE.md"
     },
     "wiki": {
       "install":    { "title": "Installation Guide",    "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Installation.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Installation" },
