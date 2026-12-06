@@ -1,76 +1,101 @@
 # MPV‑SW‑Capture
 
-A complete program with ready‑to‑use configurations for MPV on Windows, optimized for USB capture cards. Play with any HDMI video game console with **minimal as possible latency** and **endless options**.
+**Your console. Your monitor. Almost zero lag. Feels just like your TV.**
+
+A complete, ready‑to‑use **application powered by MPV** for Windows that turns virtually any capture card into a low‑latency console gaming experience — with shaders, bezels, crops, themes, tools, and endless customization.
 
 ![MPV‑SW‑Capture Logo](assets/msc_menu.jpg)
+
+> 🎮 Works with **any HDMI console** · 🖥️ Works with **any capture card** — USB or PCI, entry-level or high-end
+
+> **What is MPV‑SW‑Capture?**  
+> It's a full application built on top of MPV — not just a config file. The Lua scripts, interactive ASS menu, external tools, installer, shaders, and bezels are what transform a plain `mpv.exe` into a complete console capture station.
+
+---
+
+## ✨ Why MPV‑SW‑Capture?
+
+- **Minimal latency** — plays almost as smoothly as connecting your console directly to a TV.
+- **Portable** — copy the folder anywhere. No install, no registry, no leftovers.
+- **Endless customization** — shaders, shapes, bezels, crops, themes, resolution scaling, and more.
+- **Two audio backends** — pick what works best on your setup: **WASAPI** (native, OBS‑ready) or **FFplay** (classic fallback).
+- **Smart‑TV style menu** — right‑click or `ESC` opens a modern, themed, keyboard‑friendly interface.
+- **Actively maintained** — 7 major versions, weekly improvements, growing feature set.
 
 ---
 
 ## 📋 Features
 
-- **Play any console HDMI‑compatible console** through your USB capture card using MPV.
-- **Minimal lag/latency** – play your real console with lag almost as low as connecting it directly to a TV.
-- **Portable** – copy the whole folder anywhere and it will work without reinstallation.
-- **Two audio backends** – choose the one that fits your setup best:
-  - **WASAPI Audio Plugin** (default) – native in‑process audio, low CPU and RAM usage, and directly capturable by OBS, Discord, and other tools without third‑party plugins.
-  - **FFplay Low Latency** – the classic split‑process backend. Used as a fallback for systems where the WASAPI plugin is not supported.
-- **Hover Volume Sidebar** – move the cursor to the middle‑left edge of the window and a floating audio rail appears, letting you adjust Volume and Audio Boost without opening the menu.
-- **Custom menu** (right‑click or `ESC`) with:
-  - **Shaders** – improve image quality up to 4K or apply retro looks (CRT, VHS, Arcade, etc.).
-  - **Shapes** – change the screen geometry (curvature, keystone, etc.).
-  - **Crop** – crop the window to the exact size of an NSO system (GBA, NES, SNES, etc.).
-  - **Bezels** – overlay decorative borders (e.g., SNES NSO bezel) for an authentic feel. Includes "Fit Full 16:9 to Bezel" to fit the entire 16:9 image inside any bezel frame without cutting.
-  - **Window options** – resize, reposition, always on top, and more.
-  - **Screenshots** – automatically save screenshots to your MPV folder.
-  - **Video recording** – record 30/60/90/120 second clips with good quality and small file size.
-  - **Audio Boost** – amplifies capture audio from 100% up to 400% for low‑volume content.
-- **Persistent settings** – the following options are saved and restored between sessions:
-  - Audio Boost value.
-  - Audio Output Mode (WASAPI / FFplay).
-  - Hover Volume Sidebar (enabled / disabled).
-  - Auto ICC Profile (enabled / disabled).
-- **Multi‑language menu** – English, Spanish, and Japanese included.
-- **Fully customizable** – add your own bezels, shaders, and menu entries.
+### 🎨 Visuals
+- **Shaders** — CRT, VHS, Arcade, Sharpen, Anti‑Aliasing, NSO 5xBRZ, and more.
+- **Shapes** — CRT curvature, keystone, tilt, and other geometry effects. Freely combinable with any shader.
+- **Bezels** — NSO, CRT, handheld, or your own custom bezels, with **Fit Full 16:9 to Bezel**.
+- **Crops** — pixel‑perfect presets for NSO systems (GBA, NES, SNES, N64…) with **Fit Full 16:9 to Crop**.
+- **Input Resolution** — capture and scale up to 4K via CPU or GPU, with very low resource usage.
+- **Color accuracy** — Auto ICC Profile, Full RGB, Convert SDR to HDR, automatic BT.601 / BT.709 correction.
+
+### 🔊 Audio
+- **Two backends** — WASAPI Audio Plugin (default) or FFplay Low Latency (fallback).
+- **Audio Boost** — amplify capture audio from 100% up to 400% with clipping‑risk indicator.
+- **Hover Volume Sidebar** — floating audio rail for quick on‑the‑fly adjustments.
+- **WASAPI tuning** — period mode, buffer size, and low‑level parameters from Setup.
+
+### 📸 Capture
+- **Screenshots** — with or without overlays (dedicated **Take Window Screenshot**).
+- **Video recording** — 30 / 60 / 90 / 120 s clips, real‑time counter, auto‑recovery of interrupted recordings.
+- **Full shortcut set** — `CTRL+0` → `CTRL+3` for Clean All, Screenshot, Window Screenshot, and Record.
+
+### 🖥️ Interface
+- **9 themes** — including automatic Halloween, Christmas, and New Year themes.
+- **Multi‑language menu** — English, Spanish, Japanese (extensible via `.dat` files).
+- **Persistent settings** — audio, ICC, scaling mode, and more survive restarts.
+- **TV‑like navigation** — the menu remembers your last section and tab.
+- **Streamer Mode** — Hide OSD Messages for a clean broadcast.
+
+### 🧰 Tools
+- **Setup** — device selection, language, autostart, WASAPI parameters.
+- **Installer** — install, update, Clean Install, extra tools, smart file recovery.
+- **Bezel Manager** — create, import, and manage bezels.
+- **Video Manager** — advanced video options without editing config files.
+- **FFPlay Stream Helper** — one‑click OBS integration for the FFplay backend.
+- **Stream Menu** — external control panel for streamers.
+- **Capture Card Check** — in‑depth diagnostic with tailored recommendations.
+- **Capture Card Rescue** — emergency recovery for stuck USB capture cards.
 
 ---
 
-## ⚙️ How it works (minimal lag/latency)
+## ⚙️ How it works — minimal lag, two audio backends
 
-MPV alone can introduce noticeable latency when handling both audio and video from a capture card. To solve this, MPV‑SW‑Capture offers **two audio backends**, and you can choose the one that works best on your system:
+MPV alone can introduce noticeable latency when handling both audio and video from a capture card. MPV‑SW‑Capture ships with **two audio backends**, and you can switch between them at any time.
 
-### WASAPI Audio Plugin (default)
+### 🔊 WASAPI Audio Plugin (default)
+- Native in‑process audio — MPV handles both video and audio.
+- **Capturable natively by OBS, Discord, and similar tools** — no third‑party plugins.
+- Lower CPU and RAM usage than FFplay.
+- Available on Windows 10 / 11 with most modern capture cards.
 
-A native plugin loaded directly into MPV that captures audio from the selected device and lets the application output it like any other Windows audio source.
+### 🎞️ FFplay Low Latency (fallback)
+- Split‑process: MPV handles video, `ffplay` handles audio.
+- Both run silently and stay in sync.
+- Requires the `win-capture-audio` plugin for OBS.
+- Use only if WASAPI is unsupported or problematic on your system.
 
-- **MPV** handles both the video and audio streams through the plugin.
-- Audio is **capturable natively by OBS, Discord, and similar tools** without third‑party plugins.
-- Lower CPU and RAM usage compared to the FFplay backend.
-- Available in Windows 10 and 11 on most modern capture cards.
-
-### FFplay Low Latency (fallback)
-
-The classic split‑process approach:
-
-- **MPV** handles the video stream only.
-- **`ffplay`** (from the ffmpeg bundle) handles the audio stream only.
-
-Both programs run silently, stay in sync, and together deliver minimal‑lag gameplay with audio and video. This mode is intended for systems where the WASAPI plugin is not supported, or for users who prefer the older pipeline.
-
-You can switch between the two backends at any time from **AUDIO → AUDIO OUTPUT MODE** in the menu, or from the Setup tool.
+Switch anytime from **AUDIO → AUDIO OUTPUT MODE** in the menu, or from the Setup tool.
 
 ---
 
 ## 📦 Requirements
 
-- A PC with **USB 3.0** (USB 2.0 works but performance will be noticeably worse).
-- A capture card that supports **1080p60** and provides loop‑through (input + output) – e.g., “4K Ultra HD USB 3.0 HD Video Capture (MS 2131)” or any similar device.
-- Your own official video game console.
-- **mpv player** and **ffmpeg/ffplay** (see note below).
+- **Windows PC** (Windows 10 or 11 recommended).
+- **A capture card** — USB or PCI, entry‑level or high‑end. **Any capture card works.**
+  - For the *best* experience: USB 3.0, 1080p60 support, and loop‑through.
+  - Even the cheapest card can be used and get the most out of MPV‑SW‑Capture.
+- **Your own HDMI‑compatible console.**
+- **`mpv`** and **`ffmpeg` / `ffplay`** — downloaded and installed automatically by the included Installer.
 
 > **✨ Note on dependencies:**  
-> While this project does not bundle mpv or ffmpeg/ffplay due to licensing and size constraints, the included **Installer** tools can download and place the correct versions automatically.  
-> For most users, this is the simplest way to get started.  
-> If you prefer, you can also obtain them manually from their official sources:
+> Due to licensing and size, `mpv` and `ffmpeg` are not bundled. The Installer downloads the correct versions for you.  
+> Prefer to install manually? Grab them from:
 > - [mpv (zhongfly builds)](https://github.com/zhongfly/mpv-winbuild/releases)
 > - [ffmpeg (gyan.dev Essentials)](https://www.gyan.dev/ffmpeg/builds/)
 
@@ -78,13 +103,13 @@ You can switch between the two backends at any time from **AUDIO → AUDIO OUTPU
 
 ## 🛠️ Installation
 
-For a complete, step‑by‑step installation guide, please visit:
+**Fastest way:** follow the step‑by‑step guide.
 
 👉 **[Installation Guide](https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Installation)**
 
-> The guide covers everything from downloading the release, running the first‑time installer (`1_INSTALLER_MSC_First-Usage.cmd`), configuring the app through the Setup tool, to launching MPV‑SW‑Capture for the first time.
+The guide covers everything: downloading the release, running `1_INSTALLER_MSC_First-Usage.cmd`, configuring the app through the Setup tool, and launching MPV‑SW‑Capture for the first time.
 
-If you prefer the older manual installation method, you can find it here:  
+Prefer the older manual method?  
 **[MANUAL Install](https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90MANUAL-Installation)**
 
 ---
