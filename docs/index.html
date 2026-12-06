@@ -574,13 +574,30 @@ function closeModal() {
   history.pushState({}, '', url);
 }
 
+// --- Funciones dinámicas leyendo desde el JSON ---
 function openWiki(key) {
-  const cfg = t(`wiki.${key}`);
-  if (!cfg || !cfg.page) return;
+  const cfg = t(`modals.wiki.${key}`);
+  if (!cfg || !cfg.url) return;
   setModalParam(key);
-  openModal(cfg.title,
-    `https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/${cfg.page}.md`,
-    `https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/${cfg.page}`);
+  openModal(cfg.title, cfg.url, cfg.github);
+}
+
+function openReadme() {
+  setModalParam('readme');
+  const cfg = t('modals.readme');
+  if (cfg) openModal(cfg.title, cfg.url, cfg.github);
+}
+
+function openFaq() {
+  setModalParam('faq');
+  const cfg = t('modals.faq');
+  if (cfg) openModal(cfg.title, cfg.url, cfg.github);
+}
+
+function openDonate() {
+  setModalParam('donate');
+  const cfg = t('modals.donate');
+  if (cfg) openModal(cfg.title, cfg.url, cfg.github);
 }
 
 function openInstallationGuide() { openWiki('install'); }
@@ -589,34 +606,6 @@ function openBezelManager()      { openWiki('bezel'); }
 function openStreamMenuGuide()   { openWiki('streammenu'); }
 function openMenuGuide()         { openWiki('menuguide'); }
 function openFFPlayHelper()      { openWiki('ffplay'); }
-
-function openReadme() {
-  setModalParam('readme');
-  const es = currentLang === 'es';
-  openModal(es ? 'LEEME' : 'README',
-    es ? 'https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/LEEME.md'
-       : 'https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/README.md',
-    es ? 'https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/LEEME'
-       : 'https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/README.md');
-}
-
-function openFaq() {
-  setModalParam('faq');
-  const es = currentLang === 'es';
-  const file = es ? 'FAQ.es.md' : 'FAQ.md';
-  openModal(es ? 'Preguntas frecuentes' : 'FAQ',
-    `https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/${file}`,
-    `https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/${file}`);
-}
-
-function openDonate() {
-  setModalParam('donate');
-  const es = currentLang === 'es';
-  const file = es ? 'DONATE_es.md' : 'DONATE.md';
-  openModal(es ? 'Apoyar el proyecto' : 'Support the project',
-    `https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/docs/${file}`,
-    `https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/docs/${file}`);
-}
 
 function abrirModalDesdeURL() {
   const view = new URLSearchParams(location.search).get('view');

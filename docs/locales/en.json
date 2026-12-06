@@ -105,12 +105,29 @@
     "loading": "Loading...",
     "error": "Error loading file. Try opening it directly on GitHub."
   },
-  "wiki": {
-    "install":    { "title": "Installation Guide",    "page": "Guide%E2%80%90Installation" },
-    "video":      { "title": "Video Manager Guide",   "page": "Guide%E2%80%90Video-Manager" },
-    "bezel":      { "title": "Bezel Manager Guide",   "page": "Guide%E2%80%90Bezel-Manager" },
-    "streammenu": { "title": "Stream Menu Guide",     "page": "Guide%E2%80%90Stream-Menu" },
-    "menuguide":  { "title": "MSC Menu Guide",        "page": "Guide%E2%80%90MSC-Menu" },
-    "ffplay":     { "title": "FFPlay Stream Helper",  "page": "Guide%E2%80%90FFPlay-Stream-Helper" }
+  "modals": {
+    "readme": {
+      "title": "README",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/README.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/README.md"
+    },
+    "faq": {
+      "title": "FAQ",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/FAQ.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/FAQ.md"
+    },
+    "donate": {
+      "title": "Support the project",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/docs/DONATE.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/docs/DONATE.md"
+    },
+    "wiki": {
+      "install":    { "title": "Installation Guide",    "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Installation.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Installation" },
+      "video":      { "title": "Video Manager Guide",   "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Video-Manager.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Video-Manager" },
+      "bezel":      { "title": "Bezel Manager Guide",   "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Bezel-Manager.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Bezel-Manager" },
+      "streammenu": { "title": "Stream Menu Guide",     "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Stream-Menu.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Stream-Menu" },
+      "menuguide":  { "title": "MSC Menu Guide",        "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90MSC-Menu.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90MSC-Menu" },
+      "ffplay":     { "title": "FFPlay Stream Helper",  "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90FFPlay-Stream-Helper.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90FFPlay-Stream-Helper" }
+    }
   }
 }

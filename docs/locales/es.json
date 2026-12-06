@@ -105,12 +105,29 @@
     "loading": "Cargando...",
     "error": "Error al cargar el archivo. Intenta abrirlo directamente en GitHub."
   },
-  "wiki": {
-    "install":    { "title": "Guía de instalación",             "page": "Gu%C3%ADa%E2%80%90Instalaci%C3%B3n" },
-    "video":      { "title": "Guía de Administrador de Video",  "page": "Gu%C3%ADa%E2%80%90Administrador-Video" },
-    "bezel":      { "title": "Guía de Administrador de Marcos", "page": "Gu%C3%ADa%E2%80%90Administrador-Marcos" },
-    "streammenu": { "title": "Guía del Menú de Stream",         "page": "Gu%C3%ADa%E2%80%90Men%C3%BA-de-Stream" },
-    "menuguide":  { "title": "Guía del Menú",                   "page": "Gu%C3%ADa%E2%80%90Men%C3%BA-MSC" },
-    "ffplay":     { "title": "Asistente FFPlay Stream",         "page": "Gu%C3%ADa%E2%80%90Asistente-FFPlay-Stream" }
+  "modals": {
+    "readme": {
+      "title": "LEEME",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/README.es.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/README.es.md"
+    },
+    "faq": {
+      "title": "Preguntas frecuentes",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/FAQ.es.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/FAQ.es.md"
+    },
+    "donate": {
+      "title": "Apoyar el proyecto",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/docs/DONATE_es.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/docs/DONATE_es.md"
+    },
+    "wiki": {
+      "install":    { "title": "Guía de instalación",             "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Gu%C3%ADa%E2%80%90Instalaci%C3%B3n.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Gu%C3%ADa%E2%80%90Instalaci%C3%B3n" },
+      "video":      { "title": "Guía de Administrador de Video",  "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Gu%C3%ADa%E2%80%90Administrador-Video.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Gu%C3%ADa%E2%80%90Administrador-Video" },
+      "bezel":      { "title": "Guía de Administrador de Marcos", "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Gu%C3%ADa%E2%80%90Administrador-Marcos.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Gu%C3%ADa%E2%80%90Administrador-Marcos" },
+      "streammenu": { "title": "Guía del Menú de Stream",         "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Gu%C3%ADa%E2%80%90Men%C3%BA-de-Stream.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Gu%C3%ADa%E2%80%90Men%C3%BA-de-Stream" },
+      "menuguide":  { "title": "Guía del Menú",                   "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Gu%C3%ADa%E2%80%90Men%C3%BA-MSC.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Gu%C3%ADa%E2%80%90Men%C3%BA-MSC" },
+      "ffplay":     { "title": "Asistente FFPlay Stream",         "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Gu%C3%ADa%E2%80%90Asistente-FFPlay-Stream.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Gu%C3%ADa%E2%80%90Asistente-FFPlay-Stream" }
+    }
   }
 }
