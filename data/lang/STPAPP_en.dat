@@ -1,0 +1,319 @@
+# STPAPP_en.dat - By TyRaS-SW - English strings for the Install / Update app
+# key=value format, one entry per line (UTF-8).
+# Do not translate keys; only translate the right side of '='.
+# Placeholders like {0} and {1} must be kept as they are.
+# `r`n inside a value is a line break.
+# Keys of Install_MSCGUI.ps1 use the prefix 01_ (this file is separate from EXTAPP_xx.dat).
+# Keys must be unique across the whole file.
+
+# ===== 01 - Install_MSCGUI.ps1 =====
+
+# --- Window / header ---
+
+01_Title=MPV-SW-Capture - Installer / Updater
+01_AppTitle=Installer / Updater
+01_HeaderSub=Download and update all required software.
+01_HeaderNote=All files are installed in this same folder. Review the changes manually or use "Install / Update ALL" to do this automatically.
+01_ActionsTitle=ACTIONS
+01_StatusLbl=STATUS
+01_LogLbl=LOG
+01_ManualBtn=MANUAL
+
+# --- Messages / dialogs ---
+
+01_MsgTitle=MPV-SW-Capture
+01_MsgErrorTitle=Error
+01_MsgXamlError=XAML error:
+01_MsgStartupError=Startup error:
+01_MsgBrowserFail=Could not open the browser automatically.`r`n`r`nThe URL was copied to the clipboard:`r`n{0}
+01_StatusLangSaveError=Could not save the language file.
+
+# --- Card 1 - ffmpeg + ffplay ---
+
+01_S1Title=INSTALL OR UPDATE ffmpeg + ffplay
+01_S1Desc=Downloads the latest git build from GyanD/codexffmpeg (GitHub).
+01_S1Installed=Installed:
+01_S1Available=Available:
+01_S1Result=Result:
+01_S1None=not installed
+01_S1Checking=Checking...
+01_S1BtnCheck=Check
+01_S1BtnInstall=Install / Update
+01_S1ModeLabel=Version:
+01_S1ModeStable=Stable
+01_S1ModeDaily=Daily
+
+# --- Card 2 - mpv ---
+
+01_S2Title=INSTALL OR UPDATE mpv
+01_S2Desc=Downloads the latest build from zhongfly/mpv-winbuild (GitHub).
+01_S2Installed=Installed:
+01_S2Available=Available:
+01_S2Result=Result:
+01_S2None=not installed
+01_S2Checking=Checking...
+01_S2BtnCheck=Check
+01_S2BtnInstall=Install / Update
+01_S2VariantLbl=Variant:
+01_S2V1=x86_64  (64-bit, all CPUs)
+01_S2V2=x86_64-v3  (64-bit, Intel Haswell 2013+/AMD Excavator+)
+01_S2V3=aarch64  (ARM64)
+
+# --- Card 3 - MPV-SW-Capture ---
+
+01_S3Title=INSTALL OR UPDATE MPV-SW-Capture
+01_S3Desc=Downloads the latest release from MPV-SW-Capture (GitHub).
+01_S3Installed=Installed:
+01_S3Available=Available:
+01_S3Result=Result:
+01_S3None=not installed
+01_S3Checking=Checking...
+01_S3BtnCheck=Check
+01_S3BtnInstall=Install / Update
+01_CleanInstallCheckbox=Clean install (move old files to OLDMSC)
+01_ExtraToolsTitle=EXTRA TOOLS for MPV-SW-Capture
+01_ExtraToolsInstall=INSTALL EXTRA TOOLS
+01_ExtraToolsCheckbox=Install Extra Tools with Install / Update All?
+
+# --- Card 4 - installed versions / log ---
+
+01_S4Title=INSTALLED VERSIONS
+01_S4Label=Installed versions and update status:
+01_NameFFmpeg=ffmpeg
+01_NameMpv=mpv
+01_NameMpvSw=MPV-SW
+01_ValueNone=---
+01_ValueUnknown=?
+
+# --- Actions card ---
+
+01_ActCheckAll=Check All
+01_ActUpdateAll=Install / Update ALL
+01_ActForce=Force Reinstall ALL
+01_ForceConfirmTitle=Confirm full reinstall
+01_ForceConfirmText=Are you sure you want to force reinstall all components?`r`n`r`nThis will redownload and reinstall ffmpeg, ffplay, mpv and MPV-SW-Capture.
+
+# --- Status line ---
+
+01_StatusReady=Ready.
+01_StatusChecking=Checking versions...
+01_StatusDownloading=Downloading...
+01_StatusDone=Done!
+01_StatusRateLimit=API limit reached. Wait ~1 hour or use Manual Install.
+01_StatusRateLimitInline=API limit reached. Wait ~1 hour or use MANUAL Install.
+
+# --- Version results ---
+
+01_ResLatest=You have the latest version installed!
+01_ResUpdate=You should update to the latest version.
+01_ResNewer=You have a newer version not available yet. You should not update.
+01_ResMissing=You do not have any version installed. You must install!
+01_ResUnknown=Version not checked yet.
+01_SumUnknown=Update unknown
+01_SumLatest=OK Latest version installed
+01_SumOutdated=! Update available
+01_SumNewer=> Local version is newer than offered
+01_SumMissing=X Not installed
+01_IconLatest=+
+01_IconUpdate=!
+01_IconNewer=?
+01_IconMissing=x
+01_IconUnknown=-
+
+# --- Log - general ---
+
+01_LogReady=Installer ready. Select an action.
+01_LogCheckingFF=[ffmpeg]  Checking latest version...
+01_LogCheckingMpv=[mpv]     Checking latest version...
+01_LogCheckingMySW=[MPV-SW]  Checking latest version...
+01_LogFFUpToDate=[ffmpeg]  Already up to date ({0}).
+01_LogMpvUpToDate=[mpv]     Already up to date ({0}).
+01_LogMySWUpToDate=[MPV-SW]  Already up to date ({0}).
+01_LogFFDownload=[ffmpeg]  Downloading {0}...
+01_LogMpvDownload=[mpv]     Downloading {0}...
+01_LogMySWDownload=[MPV-SW]  Downloading {0}...
+01_LogFFExtracting=[ffmpeg]  Extracting ffmpeg.exe and ffplay.exe...
+01_LogMpvExtracting=[mpv]     Extracting mpv.exe...
+01_LogMySWExtracting=[MPV-SW]  Extracting files...
+01_LogFFDone=[ffmpeg]  Installed. Version: {0}
+01_LogMpvDone=[mpv]     Installed. Version: {0} [{1}]
+01_LogMySWDone=[MPV-SW]  Installed. Version: {0}
+01_LogFFError=[ffmpeg]  Error: {0}
+01_LogMpvError=[mpv]     Error: {0}
+01_LogMySWError=[MPV-SW]  Error: {0}
+01_LogAllDone=All operations completed.
+01_LogFFNotFound=[ffmpeg]  No essentials asset found in release.
+01_LogMpvNotFound=[mpv]     No compatible .7z asset found for variant '{0}'.
+01_LogMySWNotFound=[MPV-SW]  No .zip asset found in release.
+01_Log7zError=[7zr]     Could not download 7zr.exe: {0}
+01_LogApiError=GitHub API error for {0}: {1}
+01_LogForced=Force reinstall requested. Reinstalling all components.
+01_LogRateLimit=GitHub API rate limit reached. Add data/.github-token.txt or set GITHUB_TOKEN.
+
+# --- Log - extraction / JSON canonization / manual ---
+
+01_Log7zDownloading=[7z] Downloading 7zr.exe (one-time)...
+01_LogTarFailedCode=[tar] Extraction failed with code {0}. Falling back to 7zr.
+01_LogTarError=[tar] Extraction error: {0}. Falling back to 7zr.
+01_Log7zNoExtractor=[7z] No 7z extractor available for fallback.
+01_Log7zFallbackOK=[7z] Extraction succeeded with 7zr fallback.
+01_Log7zFallbackCode=[7z] Fallback extraction failed with code {0}
+01_Log7zFallbackError=[7z] Fallback extraction error: {0}
+01_LogZipError=[zip] Extraction error: {0}
+01_LogMpvHashMissing=[mpv] Hash missing. local={0} | online={1}
+01_LogMpvHashMismatch=[mpv] Hash mismatch. local={0} | online={1}
+01_LogMpvJsonCanon=[mpv] JSON canonized to online tag: {0}
+01_LogFFVersionMissing=[ffmpeg] Display version missing. local={0} | online={1}
+01_LogFFVersionMismatch=[ffmpeg] Version mismatch. local={0} | online={1}
+01_LogFFJsonCanon=[ffmpeg] JSON canonized to online tag: {0}
+01_LogExtractRootFolder=[Extract] ZIP contains a root folder: {0}. Extracting its contents.
+01_LogExtractRootFiles=[Extract] ZIP contains files directly in root. Extracting from root.
+01_LogExtraExtractRootFolder=[Extract] Extra Tools ZIP contains a root folder: {0}. Extracting its contents.
+01_LogExtraExtractRootFiles=[Extract] Extra Tools ZIP contains files directly in root. Extracting from root.
+01_LogManualOpening=[manual] Opening: {0}
+01_LogManualBrowserFail=[manual] Browser could not be opened automatically.
+
+# --- Error reasons (used as {0}/{1} arguments inside log messages) ---
+
+01_ErrExtractionFailed=Extraction failed
+01_ErrZipNoFiles=ZIP extracted no files
+01_ErrZipNoFilesTools=ZIP contains no files
+01_ErrLatestUnavailable=latest release unavailable
+01_ErrMpvExeNotFound=mpv.exe not found
+01_ErrDownloadNoFile=download produced no file
+01_ErrCopyStagingFailed=copy from staging failed
+
+# --- Extra Tools ---
+
+01_ExtraToolsInstalled=Extra Tools installed successfully.
+01_ExtraToolsNotFound=No TOOLS ZIP found in the latest release.
+01_ExtraToolsAlreadyInstalled=Extra Tools are already installed.
+01_ExtraToolsLogInstall=[ExtraTools] Installing...
+01_ExtraToolsLogError=[ExtraTools] Error: {0}
+01_ExtraToolsLogDownload=[ExtraTools] Downloading {0}...
+01_ExtraToolsLogExtracting=[ExtraTools] Extracting files...
+01_ExtraToolsLogNoFiles=[ExtraTools] No files were copied.
+
+# --- Clean install ---
+
+01_CleanInstallDoneTitle=Clean install completed
+01_CleanInstallDoneText=Clean install completed successfully.`r`n`r`nYour old files were backed up to:`r`n{0}`r`n`r`nPlease close and reopen the installer to use the new version.
+01_CleanInstallLogMoved=[Clean] {0} items moved to {1}
+01_CleanInstallLogNothing=[Clean] Nothing to move.
+01_CleanInstallLogFailed=[Clean] Could not move {0}: {1}
+01_CleanInstallLogToolsBackup=[Clean] Backed up {0} tools config files.
+01_CleanInstallLogToolsRestore=[Clean] Restored {0} tools config files.
+01_CleanInstallLogDone=[Clean] Clean install completed. Old files at: {0}
+01_CleanInstallLogError=[Clean] Error: {0}
+01_CleanInstallLogRestoreFailed=[Clean] Could not restore {0}: {1}
+01_LogCleanRequested=[Clean] Clean install requested. Starting staged swap.
+01_LogCleanFallback=[Clean] Clean install failed. Falling back to normal install.
+
+# ===== 02 - Setup_MSCGUI.ps1 =====
+
+# --- Window / Header ---
+02_Title=MPV-SW-Capture - Setup
+02_AppTitle=Setup
+02_HeaderSub=Configure your capture and recording options.
+02_HeaderNote=Review the options carefully before applying.
+02_FfplayFound=ffplay.exe Found
+02_FfplayNotFound=ffplay.exe Not Found
+02_MenuFound=menu.conf Found
+02_MenuNotFound=menu.conf Not Found
+
+# --- Card 1 - Devices ---
+02_S1Title=DEVICES
+02_S1VidLbl=Video Device:
+02_S1AudLbl=Audio Device:
+02_S1ScanBtn=SCAN DEVICES
+
+# --- Card 2 - Date Format ---
+02_S2Title=DATE FORMAT
+02_S2Opt1=ISO (yyyy-MM-dd)
+02_S2Opt2=EU (dd-MM-yyyy)
+02_S2Opt3=US (MM-dd-yyyy)
+
+# --- Card 3 - Shaders ---
+02_S3Title=SHADERS
+02_S3Note=Note: Sharpen and Anti-Aliasing are mutually exclusive.
+02_S3No=No
+02_S3Sharpen=Sharpen
+02_S3AA=Anti-Aliasing (AA)
+
+# --- Card 4 - Record Time ---
+02_S4Title=RECORD TIME
+02_S4Note=Maximum recording time limit.
+02_S4Opt1=30 Seconds
+02_S4Opt2=60 Seconds
+02_S4Opt3=90 Seconds
+02_S4Opt4=120 Seconds
+
+# --- Card 5 - Other Options ---
+02_S5Title=OTHER OPTIONS
+02_S5AudioModeTitle=Audio Mode:
+02_S5AudioModeWasapi=WASAPI
+02_S5AudioModeFfplay=FFplay
+02_S5Shortcut=Desktop Shortcut:
+02_S5IccTitle=ICC Color Profile:
+02_S5OsdTitle=OSD (On-Screen Display):
+02_S5BorderTitle=Window Border:
+02_S5AutoCheckTitle=Auto-check for Updates:
+02_S5HoverVolumeTitle=Hover Volume:
+02_S5VideoFormatTitle=Video Format:
+02_S5No=No
+02_S5Yes=Yes
+02_S5BorderOnly=Border Only
+02_S5BorderBoth=Border + Title
+02_S5BufOpt1=12 ms
+02_S5BufOpt2=20 ms
+02_S5BufOpt3=25 ms
+02_S5BufOpt4=30 ms
+02_S5BufOpt5=50 ms
+02_S5BufOpt6=100 ms
+02_S5VideoFormatAuto=auto
+
+# --- Card 6 - Audio Options ---
+02_S4AudioTitle=AUDIO OPTIONS (WASAPI)
+02_S5PeriodTitle=Period:
+02_S5PeriodMin=Minimum
+02_S5PeriodFund=Fundamental
+02_S5PeriodDef=Default
+02_S5PeriodMax=Maximum
+02_S5BufferTitle=Buffer Size:
+02_S5ZeroFillTitle=Zero Fill:
+02_S5ZeroPop=Pop
+02_S5ZeroSilence=Silence
+
+# --- Card 7 - Actions ---
+02_ActionsTitle=ACTIONS
+02_ApplyLangBtn=APPLY LANGUAGE
+02_BtnDefaultOpts=DEFAULT OPTIONS
+02_ApplyBtn=APPLY SETUP
+
+# --- Status and Messages ---
+02_StatusReady=Ready.
+02_ErrStatus=Error: {0}
+02_ErrLangSave=Could not save the language file.
+02_MenuToLanguage=Language changed to {0}.
+02_ErrFfplayNotFoundRoot=ffplay.exe not found in root: {0}
+02_ErrScanTimeout=Scan timeout reached.
+02_S1Scanning=Scanning devices...
+02_S1NoDevices=No devices found.
+02_S1Found=Found {0} video and {1} audio devices.
+02_StatusDefaultsLoaded=Default options loaded.
+02_ErrSelect=Please select a video and an audio device.
+02_DoneStatus=Setup applied successfully!
+02_DoneMsg=The configuration has been applied successfully.
+02_DoneTitle=Success
+02_MsgXamlError=XAML error:
+02_MsgErrorTitle=Error
+02_MsgStartupError=Startup error:
+
+# --- Apply warnings and partial errors ---
+02_DoneWarnStatus=Setup applied with {0} warning(s). See details.
+02_DoneWarnTitle=Applied with warnings
+02_DoneWarnMsg=The configuration was applied, but some items need attention:`r`n`r`n{0}
+02_WarnFileMissing=- File not found, not updated: {0}
+02_WarnShortcutUrl=- Could not create the shortcut {0}. A .url shortcut was created instead.
+02_ErrApplyPartialMsg={0}`r`n`r`nFiles already updated before the error:`r`n{1}
+02_WarnReadSettings=Could not read the current settings from: {0}. Default values are shown.

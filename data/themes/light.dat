@@ -1,0 +1,28 @@
+# Light theme.
+
+label = Light
+icon = 💡
+desc = Mid gray, dark text, rose accent
+
+swatch = panel accent blue btn_yellow
+
+panel = 9BA3B1
+edge = 7A8496
+active = 8B94A4
+card = A7AFBC
+cardedge = 7F899B
+track = 848E9F
+hi = 0B1018
+text = 1B2431
+dim = 313B4A
+faint = 36404F
+accent = A50F34
+blue = 1E40AF
+green = 14532D
+amber = 7C2D12
+btn_yellow = C2410C
+btn_hover = 9A3412
+btn_black = FFFFFF
+dark_red = 7F1D1D
+close_hover = 5C0F0F
+mute_hover = 5A2A0A

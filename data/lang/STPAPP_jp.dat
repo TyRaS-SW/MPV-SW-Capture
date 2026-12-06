@@ -1,0 +1,319 @@
+# STPAPP_jp.dat - By TyRaS-SW - Japanese strings for the Install / Update app (日本語)
+# key=value format, one entry per line (UTF-8).
+# Do not translate keys; only translate the right side of '='.
+# Placeholders like {0} and {1} must be kept as they are.
+# `r`n inside a value is a line break.
+# Keys of Install_MSCGUI.ps1 use the prefix 01_ (this file is separate from EXTAPP_xx.dat).
+# Keys must be unique across the whole file.
+
+# ===== 01 - Install_MSCGUI.ps1 =====
+
+# --- Window / header ---
+
+01_Title=MPV-SW-Capture - インストーラー / アップデーター
+01_AppTitle=インストーラー / アップデーター
+01_HeaderSub=必要なソフトウェアをすべてダウンロードして更新します。
+01_HeaderNote=すべてのファイルはこの同じフォルダにインストールされます。変更内容を手動で確認するか、「すべてインストール/更新」を使用して自動的に確認してください。
+01_ActionsTitle=アクション
+01_StatusLbl=ステータス
+01_LogLbl=ログ
+01_ManualBtn=手動
+
+# --- Messages / dialogs ---
+
+01_MsgTitle=MPV-SW-Capture
+01_MsgErrorTitle=エラー
+01_MsgXamlError=XAMLエラー:
+01_MsgStartupError=起動エラー:
+01_MsgBrowserFail=ブラウザーを自動的に開けませんでした。`r`n`r`nURL をクリップボードにコピーしました:`r`n{0}
+01_StatusLangSaveError=言語ファイルを保存できませんでした。
+
+# --- Card 1 - ffmpeg + ffplay ---
+
+01_S1Title=ffmpeg + ffplay のインストール / 更新
+01_S1Desc=GyanD/codexffmpeg (GitHub) から最新の git ビルドをダウンロードします。
+01_S1Installed=インストール済み:
+01_S1Available=利用可能:
+01_S1Result=結果:
+01_S1None=未インストール
+01_S1Checking=確認中...
+01_S1BtnCheck=確認
+01_S1BtnInstall=インストール / 更新
+01_S1ModeLabel=バージョン:
+01_S1ModeStable=安定版
+01_S1ModeDaily=デイリー
+
+# --- Card 2 - mpv ---
+
+01_S2Title=mpv のインストール / 更新
+01_S2Desc=zhongfly/mpv-winbuild (GitHub) から最新ビルドをダウンロードします。
+01_S2Installed=インストール済み:
+01_S2Available=利用可能:
+01_S2Result=結果:
+01_S2None=未インストール
+01_S2Checking=確認中...
+01_S2BtnCheck=確認
+01_S2BtnInstall=インストール / 更新
+01_S2VariantLbl=バリアント:
+01_S2V1=x86_64  (64ビット、すべての CPU)
+01_S2V2=x86_64-v3  (64ビット、Intel Haswell 2013以降 / AMD Excavator以降)
+01_S2V3=aarch64  (ARM64)
+
+# --- Card 3 - MPV-SW-Capture ---
+
+01_S3Title=MPV-SW-Capture のインストール / 更新
+01_S3Desc=MPV-SW-Capture (GitHub) から最新リリースをダウンロードします。
+01_S3Installed=インストール済み:
+01_S3Available=利用可能:
+01_S3Result=結果:
+01_S3None=未インストール
+01_S3Checking=確認中...
+01_S3BtnCheck=確認
+01_S3BtnInstall=インストール / 更新
+01_CleanInstallCheckbox=クリーンインストール（古いファイルを OLDMSC に移動）
+01_ExtraToolsTitle=MPV-SW-Capture 用 追加ツール
+01_ExtraToolsInstall=追加ツールをインストール
+01_ExtraToolsCheckbox=「すべてインストール / 更新」で追加ツールもインストールする
+
+# --- Card 4 - installed versions / log ---
+
+01_S4Title=インストール済みバージョン
+01_S4Label=インストール済みバージョンと更新状況:
+01_NameFFmpeg=ffmpeg
+01_NameMpv=mpv
+01_NameMpvSw=MPV-SW
+01_ValueNone=---
+01_ValueUnknown=?
+
+# --- Actions card ---
+
+01_ActCheckAll=すべて確認
+01_ActUpdateAll=すべてインストール / 更新
+01_ActForce=すべて強制再インストール
+01_ForceConfirmTitle=完全再インストールの確認
+01_ForceConfirmText=すべてのコンポーネントを強制的に再インストールしますか？`r`n`r`nffmpeg、ffplay、mpv、MPV-SW-Capture を再ダウンロードして再インストールします。
+
+# --- Status line ---
+
+01_StatusReady=準備完了。
+01_StatusChecking=バージョンを確認中...
+01_StatusDownloading=ダウンロード中...
+01_StatusDone=完了！
+01_StatusRateLimit=API の制限に達しました。約1時間待つか、手動インストールを使用してください。
+01_StatusRateLimitInline=API の制限に達しました。約1時間待つか、「手動」インストールを使用してください。
+
+# --- Version results ---
+
+01_ResLatest=最新バージョンがインストールされています！
+01_ResUpdate=最新バージョンへの更新をおすすめします。
+01_ResNewer=まだ公開されていない、より新しいバージョンを使用中です。更新しないでください。
+01_ResMissing=インストールされていません。インストールしてください！
+01_ResUnknown=バージョンはまだ確認されていません。
+01_SumUnknown=更新状況は不明です
+01_SumLatest=OK 最新バージョンです
+01_SumOutdated=! 更新があります
+01_SumNewer=> ローカル版の方が新しいです
+01_SumMissing=X 未インストール
+01_IconLatest=+
+01_IconUpdate=!
+01_IconNewer=?
+01_IconMissing=x
+01_IconUnknown=-
+
+# --- Log - general ---
+
+01_LogReady=インストーラーの準備ができました。操作を選択してください。
+01_LogCheckingFF=[ffmpeg]  最新バージョンを確認中...
+01_LogCheckingMpv=[mpv]     最新バージョンを確認中...
+01_LogCheckingMySW=[MPV-SW]  最新バージョンを確認中...
+01_LogFFUpToDate=[ffmpeg]  すでに最新です ({0})。
+01_LogMpvUpToDate=[mpv]     すでに最新です ({0})。
+01_LogMySWUpToDate=[MPV-SW]  すでに最新です ({0})。
+01_LogFFDownload=[ffmpeg]  {0} をダウンロード中...
+01_LogMpvDownload=[mpv]     {0} をダウンロード中...
+01_LogMySWDownload=[MPV-SW]  {0} をダウンロード中...
+01_LogFFExtracting=[ffmpeg]  ffmpeg.exe と ffplay.exe を展開中...
+01_LogMpvExtracting=[mpv]     mpv.exe を展開中...
+01_LogMySWExtracting=[MPV-SW]  ファイルを展開中...
+01_LogFFDone=[ffmpeg]  インストール完了。バージョン: {0}
+01_LogMpvDone=[mpv]     インストール完了。バージョン: {0} [{1}]
+01_LogMySWDone=[MPV-SW]  インストール完了。バージョン: {0}
+01_LogFFError=[ffmpeg]  エラー: {0}
+01_LogMpvError=[mpv]     エラー: {0}
+01_LogMySWError=[MPV-SW]  エラー: {0}
+01_LogAllDone=すべての処理が完了しました。
+01_LogFFNotFound=[ffmpeg]  リリースに essentials アセットが見つかりません。
+01_LogMpvNotFound=[mpv]     バリアント '{0}' に対応する .7z アセットが見つかりません。
+01_LogMySWNotFound=[MPV-SW]  リリースに .zip アセットが見つかりません。
+01_Log7zError=[7zr]     7zr.exe をダウンロードできませんでした: {0}
+01_LogApiError={0} の GitHub API エラー: {1}
+01_LogForced=強制再インストールが要求されました。すべてのコンポーネントを再インストールします。
+01_LogRateLimit=GitHub API のレート制限に達しました。data/.github-token.txt を追加するか、GITHUB_TOKEN を設定してください。
+
+# --- Log - extraction / JSON canonization / manual ---
+
+01_Log7zDownloading=[7z] 7zr.exe をダウンロード中（初回のみ）...
+01_LogTarFailedCode=[tar] 展開がコード {0} で失敗しました。7zr に切り替えます。
+01_LogTarError=[tar] 展開エラー: {0}。7zr に切り替えます。
+01_Log7zNoExtractor=[7z] フォールバック用の 7z 展開ツールがありません。
+01_Log7zFallbackOK=[7z] 7zr での展開に成功しました。
+01_Log7zFallbackCode=[7z] 7zr での展開がコード {0} で失敗しました
+01_Log7zFallbackError=[7z] 7zr での展開エラー: {0}
+01_LogZipError=[zip] 展開エラー: {0}
+01_LogMpvHashMissing=[mpv] ハッシュがありません。local={0} | online={1}
+01_LogMpvHashMismatch=[mpv] ハッシュが一致しません。local={0} | online={1}
+01_LogMpvJsonCanon=[mpv] JSON をオンラインのタグに更新しました: {0}
+01_LogFFVersionMissing=[ffmpeg] 表示用バージョンがありません。local={0} | online={1}
+01_LogFFVersionMismatch=[ffmpeg] バージョンが一致しません。local={0} | online={1}
+01_LogFFJsonCanon=[ffmpeg] JSON をオンラインのタグに更新しました: {0}
+01_LogExtractRootFolder=[Extract] ZIP にルートフォルダー {0} が含まれています。その内容を展開します。
+01_LogExtractRootFiles=[Extract] ZIP のルートに直接ファイルが含まれています。ルートから展開します。
+01_LogExtraExtractRootFolder=[Extract] 追加ツールの ZIP にルートフォルダー {0} が含まれています。その内容を展開します。
+01_LogExtraExtractRootFiles=[Extract] 追加ツールの ZIP のルートに直接ファイルが含まれています。ルートから展開します。
+01_LogManualOpening=[manual] 開いています: {0}
+01_LogManualBrowserFail=[manual] ブラウザーを自動的に開けませんでした。
+
+# --- Error reasons (used as {0}/{1} arguments inside log messages) ---
+
+01_ErrExtractionFailed=展開に失敗しました
+01_ErrZipNoFiles=ZIP からファイルが展開されませんでした
+01_ErrZipNoFilesTools=ZIP にファイルが含まれていません
+01_ErrLatestUnavailable=最新リリースを取得できません
+01_ErrMpvExeNotFound=mpv.exe が見つかりません
+01_ErrDownloadNoFile=ダウンロードでファイルが作成されませんでした
+01_ErrCopyStagingFailed=ステージングからのコピーに失敗しました
+
+# --- Extra Tools ---
+
+01_ExtraToolsInstalled=追加ツールを正常にインストールしました。
+01_ExtraToolsNotFound=最新リリースに TOOLS ZIP が見つかりません。
+01_ExtraToolsAlreadyInstalled=追加ツールはすでにインストールされています。
+01_ExtraToolsLogInstall=[ExtraTools] インストール中...
+01_ExtraToolsLogError=[ExtraTools] エラー: {0}
+01_ExtraToolsLogDownload=[ExtraTools] {0} をダウンロード中...
+01_ExtraToolsLogExtracting=[ExtraTools] ファイルを展開中...
+01_ExtraToolsLogNoFiles=[ExtraTools] コピーされたファイルがありません。
+
+# --- Clean install ---
+
+01_CleanInstallDoneTitle=クリーンインストール完了
+01_CleanInstallDoneText=クリーンインストールが正常に完了しました。`r`n`r`n古いファイルは次の場所にバックアップされました:`r`n{0}`r`n`r`n新しいバージョンを使用するには、インストーラーを閉じてもう一度開いてください。
+01_CleanInstallLogMoved=[Clean] {0} 個の項目を {1} に移動しました
+01_CleanInstallLogNothing=[Clean] 移動するものはありません。
+01_CleanInstallLogFailed=[Clean] {0} を移動できませんでした: {1}
+01_CleanInstallLogToolsBackup=[Clean] tools の設定ファイル {0} 個をバックアップしました。
+01_CleanInstallLogToolsRestore=[Clean] tools の設定ファイル {0} 個を復元しました。
+01_CleanInstallLogDone=[Clean] クリーンインストールが完了しました。古いファイルの場所: {0}
+01_CleanInstallLogError=[Clean] エラー: {0}
+01_CleanInstallLogRestoreFailed=[Clean] {0} を復元できませんでした: {1}
+01_LogCleanRequested=[Clean] クリーンインストールが要求されました。段階的な入れ替えを開始します。
+01_LogCleanFallback=[Clean] クリーンインストールに失敗しました。通常のインストールに切り替えます。
+
+# ===== 02 - Setup_MSCGUI.ps1 =====
+
+# --- ウィンドウ / ヘッダー ---
+02_Title=MPV-SW-Capture - セットアップ
+02_AppTitle=セットアップ
+02_HeaderSub=キャプチャと録画のオプションを設定します。
+02_HeaderNote=適用する前にオプションをよく確認してください。
+02_FfplayFound=ffplay.exe が見つかりました
+02_FfplayNotFound=ffplay.exe が見つかりません
+02_MenuFound=menu.conf が見つかりました
+02_MenuNotFound=menu.conf が見つかりません
+
+# --- カード 1 - デバイス ---
+02_S1Title=デバイス
+02_S1VidLbl=ビデオデバイス:
+02_S1AudLbl=オーディオデバイス:
+02_S1ScanBtn=デバイスをスキャン
+
+# --- カード 2 - 日付形式 ---
+02_S2Title=日付形式
+02_S2Opt1=ISO (yyyy-MM-dd)
+02_S2Opt2=EU (dd-MM-yyyy)
+02_S2Opt3=US (MM-dd-yyyy)
+
+# --- カード 3 - シェーダー ---
+02_S3Title=シェーダー
+02_S3Note=注意: シャープとアンチエイリアスは排他的です。
+02_S3No=なし
+02_S3Sharpen=シャープ
+02_S3AA=アンチエイリアス (AA)
+
+# --- カード 4 - 録画時間 ---
+02_S4Title=録画時間
+02_S4Note=最大録画時間制限。
+02_S4Opt1=30 秒
+02_S4Opt2=60 秒
+02_S4Opt3=90 秒
+02_S4Opt4=120 秒
+
+# --- カード 5 - その他のオプション ---
+02_S5Title=その他のオプション
+02_S5AudioModeTitle=オーディオモード:
+02_S5AudioModeWasapi=WASAPI
+02_S5AudioModeFfplay=FFplay
+02_S5Shortcut=デスクトップショートカット:
+02_S5IccTitle=ICC カラープロファイル:
+02_S5OsdTitle=OSD (オンスクリーンディスプレイ):
+02_S5BorderTitle=ウィンドウ枠:
+02_S5AutoCheckTitle=アップデートの自動確認:
+02_S5HoverVolumeTitle=ホバー音量:
+02_S5VideoFormatTitle=ビデオ形式:
+02_S5No=いいえ
+02_S5Yes=はい
+02_S5BorderOnly=枠のみ
+02_S5BorderBoth=枠 + タイトル
+02_S5BufOpt1=12 ms
+02_S5BufOpt2=20 ms
+02_S5BufOpt3=25 ms
+02_S5BufOpt4=30 ms
+02_S5BufOpt5=50 ms
+02_S5BufOpt6=100 ms
+02_S5VideoFormatAuto=自動
+
+# --- カード 6 - オーディオオプション ---
+02_S4AudioTitle=オーディオオプション (WASAPI)
+02_S5PeriodTitle=期間:
+02_S5PeriodMin=最小
+02_S5PeriodFund=基本
+02_S5PeriodDef=デフォルト
+02_S5PeriodMax=最大
+02_S5BufferTitle=バッファサイズ:
+02_S5ZeroFillTitle=ゼロフィル:
+02_S5ZeroPop=ポップ
+02_S5ZeroSilence=無音
+
+# --- カード 7 - アクション ---
+02_ActionsTitle=アクション
+02_ApplyLangBtn=言語を適用
+02_BtnDefaultOpts=デフォルトオプション
+02_ApplyBtn=設定を適用
+
+# --- ステータスとメッセージ ---
+02_StatusReady=準備完了。
+02_ErrStatus=エラー: {0}
+02_ErrLangSave=言語ファイルを保存できませんでした。
+02_MenuToLanguage=言語が {0} に変更されました。
+02_ErrFfplayNotFoundRoot=ルートに ffplay.exe が見つかりません: {0}
+02_ErrScanTimeout=スキャンがタイムアウトしました。
+02_S1Scanning=デバイスをスキャン中...
+02_S1NoDevices=デバイスが見つかりません。
+02_S1Found={0} 個のビデオと {1} 個のオーディオデバイスが見つかりました。
+02_StatusDefaultsLoaded=デフォルトオプションが読み込まれました。
+02_ErrSelect=ビデオとオーディオデバイスを選択してください。
+02_DoneStatus=設定が正常に適用されました！
+02_DoneMsg=構成が正常に適用されました。
+02_DoneTitle=成功
+02_MsgXamlError=XAML エラー:
+02_MsgErrorTitle=エラー
+02_MsgStartupError=起動エラー:
+
+# --- Apply warnings and partial errors ---
+02_DoneWarnStatus=設定は適用されましたが、警告が {0} 件あります。詳細を確認してください。
+02_DoneWarnTitle=警告付きで適用されました
+02_DoneWarnMsg=構成は適用されましたが、確認が必要な項目があります:`r`n`r`n{0}
+02_WarnFileMissing=- ファイルが見つからないため更新されませんでした: {0}
+02_WarnShortcutUrl=- ショートカット {0} を作成できませんでした。代わりに .url ショートカットを作成しました。
+02_ErrApplyPartialMsg={0}`r`n`r`nエラー発生前に更新済みのファイル:`r`n{1}
+02_WarnReadSettings=現在の設定を次から読み込めませんでした: {0}。デフォルト値を表示しています。

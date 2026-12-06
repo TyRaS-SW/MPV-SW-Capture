@@ -1,0 +1,28 @@
+# Smart TV theme.
+
+label = Smart TV
+icon = 📺
+desc = Charcoal with TV-style blue focus
+
+swatch = panel accent blue amber
+
+panel = 1C1C1E
+edge = 38383A
+active = 323236
+card = 242426
+cardedge = 3A3A3C
+track = 3A3A3C
+hi = FFFFFF
+text = E5E5EA
+dim = AEAEB2
+faint = 8E8E93
+accent = 0A84FF
+blue = 64D2FF
+green = 30D158
+amber = FF9F0A
+btn_yellow = FF9F0A
+btn_hover = FFB340
+btn_black = 000000
+dark_red = FF453A
+close_hover = D70015
+mute_hover = C93400

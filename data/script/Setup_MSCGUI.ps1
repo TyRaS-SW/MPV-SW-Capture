@@ -1,12 +1,34 @@
 # Setup_MSCGUI.ps1 - By TyRaS-SW
-# GUI Setup for MPV-SW-Capture
-# EN/ES GUI - PowerShell 5+ (Windows 10/11)
+# Setup wizard for MPV-SW-Capture (WPF, EN/ES/JP, PowerShell 5+ / Win 10-11)
+# Translations: STPAPP_<lang>.dat (keys "01_"); active lang: data\lang\OSDLang.dat
 
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
+# WPF needs an STA thread: relaunch in STA if the host started us in MTA
+$script:StaError = $null
+if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    if ($PSCommandPath) {
+        try {
+            $relaunch = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "' + $PSCommandPath + '"'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $relaunch -ErrorAction Stop
+            exit
+        } catch {
+            $script:StaError = $_.Exception.Message
+        }
+    } else {
+        $script:StaError = 'The script path is unknown.'
+    }
+}
 
-[System.Windows.Forms.Application]::EnableVisualStyles()
-[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+
+# WPF cannot run outside an STA thread: say why instead of failing later with an obscure error
+if ($script:StaError) {
+    [System.Windows.MessageBox]::Show(
+        "Could not restart in STA mode (required by WPF):`r`n" + $script:StaError,
+        "Setup", 'OK', 'Error') | Out-Null
+    exit 1
+}
 
 # ============================================================
 #  APPMODELID
@@ -94,8 +116,13 @@ public static class ShortcutCreator
 # ============================================================
 #  ROOT DIRECTORY DETECTION
 # ============================================================
+function Get-ScriptDir {
+    if ($PSCommandPath) { return (Split-Path -Parent $PSCommandPath) }
+    return (Get-Location).Path
+}
+
 function Get-RootDir {
-    $scriptDir = if ($PSCommandPath) { Split-Path -Parent $PSCommandPath } else { (Get-Location).Path }
+    $scriptDir = Get-ScriptDir
     if ((Split-Path $scriptDir -Leaf) -eq 'script' -and (Split-Path (Split-Path $scriptDir -Parent) -Leaf) -eq 'data') {
         return Split-Path -Parent (Split-Path -Parent $scriptDir)
     }
@@ -103,33 +130,14 @@ function Get-RootDir {
 }
 $script:RootDir = Get-RootDir
 
+# Global UTF8 without BOM encoding
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
 # ============================================================
 #  PATHS
 # ============================================================
-$script:LangFilePath    = Join-Path $script:RootDir "data\script\GUILang.dat"
 $script:AudioModePath   = Join-Path $script:RootDir "data\menu\audio_mode.txt"
 $script:HoverVolumePath = Join-Path $script:RootDir "data\menu\hover_volume.txt"
-
-# ============================================================
-#  LANGUAGE PERSISTENCE
-# ============================================================
-function Load-GUILanguage {
-    if (Test-Path $script:LangFilePath) {
-        try {
-            $content = (Get-Content $script:LangFilePath -Encoding UTF8 -Raw).Trim().ToUpper()
-            if ($content -eq "EN" -or $content -eq "ES") { return $content }
-        } catch {}
-    }
-    Save-GUILanguage "EN"
-    return "EN"
-}
-
-function Save-GUILanguage([string]$lang) {
-    $dir = Split-Path -Parent $script:LangFilePath
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $content = if ($lang -eq "EN") { "en" } else { "es" }
-    [System.IO.File]::WriteAllText($script:LangFilePath, $content, [System.Text.Encoding]::UTF8)
-}
 
 # ============================================================
 #  AUDIO MODE (data\menu\audio_mode.txt)
@@ -147,7 +155,7 @@ function Set-AudioModeSetting([string]$mode) {
     $dir = Split-Path -Parent $script:AudioModePath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $value = if ($mode -eq "ffplay") { "ffplay" } else { "plugin" }
-    [System.IO.File]::WriteAllText($script:AudioModePath, $value, [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText($script:AudioModePath, $value, $script:Utf8NoBom)
 }
 
 # ============================================================
@@ -166,821 +174,981 @@ function Set-HoverVolumeSetting([string]$value) {
     $dir = Split-Path -Parent $script:HoverVolumePath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $v = if ($value -eq "yes") { "yes" } else { "no" }
-    [System.IO.File]::WriteAllText($script:HoverVolumePath, $v, [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText($script:HoverVolumePath, $v, $script:Utf8NoBom)
 }
 
 # ============================================================
-#  MENU LANGUAGE (data\lang\OSDLang.dat + language_list.dat)
+#  LANGUAGE (STPAPP_xx.dat system, prefix "02_")
 # ============================================================
-function Get-MenuLanguage {
-    $OSDLangFile = Join-Path $script:RootDir "data/lang/OSDLang.dat"
-    if (Test-Path $OSDLangFile) {
-        try {
-            $content = [System.IO.File]::ReadAllText($OSDLangFile, [System.Text.Encoding]::UTF8).Trim().ToLower()
-            if ($content -ne "") { return $content }
-        } catch {}
-    }
-    return "en"
-}
+$script:LangDir      = Join-Path $script:RootDir "data\lang"
+$script:OSDLangFile  = Join-Path $script:LangDir "OSDLang.dat"
+$script:LangListFile = Join-Path $script:LangDir "language_list.dat"
+$script:LangPrefix   = "STPAPP"
+$script:KeyPrefix    = "02_"
+$script:LangDict     = @{}
+$script:CurrentLang  = "en"
 
-function Set-MenuLanguage([string]$lang) {
-    $OSDLangFile = Join-Path $script:RootDir "data/lang/OSDLang.dat"
-    $dir = Split-Path -Parent $OSDLangFile
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    [System.IO.File]::WriteAllText($OSDLangFile, $lang, [System.Text.Encoding]::UTF8)
-}
-
-function Get-AvailableMenuLanguages {
-    $listFile = Join-Path $script:RootDir "data/lang/language_list.dat"
-    $fallback = @("en", "es")
-    if (-not (Test-Path $listFile)) { return $fallback }
+function Get-CurrentLanguage {
+    if (-not (Test-Path $script:OSDLangFile)) { return "en" }
     try {
-        $lines  = [System.IO.File]::ReadAllLines($listFile, [System.Text.Encoding]::UTF8)
-        $parsed = @()
-        foreach ($line in $lines) {
-            $clean = $line.Trim().ToLower()
+        $content = [System.IO.File]::ReadAllText($script:OSDLangFile, [System.Text.Encoding]::UTF8)
+        $content = $content.Trim().TrimStart([char]0xFEFF).ToLower()
+        if ($content -eq "") { return "en" }
+        return $content
+    } catch { return "en" }
+}
+
+function Set-CurrentLanguage {
+    param([string]$Lang)
+    try {
+        if (-not (Test-Path $script:LangDir)) { New-Item -ItemType Directory -Path $script:LangDir -Force | Out-Null }
+        [System.IO.File]::WriteAllText($script:OSDLangFile, $Lang, $script:Utf8NoBom)
+        return $true
+    } catch { return $false }
+}
+
+function Get-AvailableLanguages {
+    $fallback = @("en", "es")
+    if (-not (Test-Path $script:LangListFile)) { return $fallback }
+    $langs = @()
+    try {
+        foreach ($line in [System.IO.File]::ReadAllLines($script:LangListFile, [System.Text.Encoding]::UTF8)) {
+            $clean = $line.Trim().TrimStart([char]0xFEFF).ToLower()
             if ($clean -ne "" -and -not $clean.StartsWith("#")) {
-                if ($parsed -notcontains $clean) { $parsed += $clean }
+                if ($langs -notcontains $clean) { $langs += $clean }
             }
         }
-        if ($parsed.Count -gt 0) { return $parsed }
-    } catch {}
-    return $fallback
+    } catch { }
+    if ($langs.Count -eq 0) { return $fallback }
+    return $langs
 }
 
-function Select-MenuLanguageCombo([string]$lang) {
-    if (-not $cbMenuLang) { return }
+function Load-LangDict {
+    param([string]$Lang)
+    $script:LangDict = @{}
+    foreach ($l in @($Lang, "en")) {
+        $file = Join-Path $script:LangDir ($script:LangPrefix + "_" + $l + ".dat")
+        if (-not (Test-Path $file)) { continue }
+        try {
+            $content = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+            foreach ($line in ($content -split "`r?`n")) {
+                $line = $line.Trim().TrimStart([char]0xFEFF)
+                if ($line -eq "" -or $line.StartsWith("#")) { continue }
+                $eq = $line.IndexOf("=")
+                if ($eq -lt 1) { continue }
+                $k = $line.Substring(0, $eq).Trim()
+                $v = $line.Substring($eq + 1).Trim()
+                $v = $v.Replace('`r`n', "`r`n").Replace('`n', "`n")
+                if (-not $script:LangDict.ContainsKey($k)) { $script:LangDict[$k] = $v }
+            }
+        } catch { }
+    }
+}
+
+function T {
+    param([string]$Key)
+    $LookupKey = if ($Key -match '^\d\d_') { $Key } else { $script:KeyPrefix + $Key }
+    if ($script:LangDict.ContainsKey($LookupKey)) { return $script:LangDict[$LookupKey] }
+    if ($script:LangDict.ContainsKey($Key)) { return $script:LangDict[$Key] }
+    return $Key
+}
+
+function TK {
+    param([string]$Key)
+    return ('{T:' + $Key + '}')
+}
+function TKA {
+    param([string]$Key, [object[]]$FmtArgs)
+    return [PSCustomObject]@{ TKey = $Key; TArgs = $FmtArgs }
+}
+
+function Resolve-FmtArgs {
+    param($ArgList)
+    if ($null -eq $ArgList) { return ,@() }
+    $out = New-Object System.Collections.ArrayList
+    foreach ($a in @($ArgList)) {
+        if ($a -is [string] -and $a -match '^\{T:(\w+)\}$') {
+            [void]$out.Add((T $Matches[1]))
+        } elseif (($null -ne $a) -and ($a -isnot [string]) -and ($null -ne $a.PSObject.Properties['TKey'])) {
+            [void]$out.Add((Format-TKey $a.TKey $a.TArgs))
+        } else {
+            [void]$out.Add($a)
+        }
+    }
+    return ,($out.ToArray())
+}
+
+function Format-TKey {
+    param([string]$Key, $ArgList)
+    $t = T $Key
+    $fa = Resolve-FmtArgs $ArgList
+    if (($null -ne $fa) -and ($fa.Count -gt 0)) {
+        try { $t = [string]::Format($t, [object[]]$fa) } catch {}
+    }
+    return $t
+}
+
+function New-KeyedException {
+    param([string]$Key, [object[]]$FmtArgs)
+    $ex = New-Object System.Exception $Key
+    $ex.Data['tkey']  = $Key
+    $ex.Data['targs'] = $(if ($null -ne $FmtArgs) { $FmtArgs } else { @() })
+    return $ex
+}
+
+function Get-ExceptionArg {
+    param($Ex)
+    $cur = $Ex
+    while ($null -ne $cur) {
+        try {
+            if ($cur.Data.Contains('tkey')) { return (TKA $cur.Data['tkey'] $cur.Data['targs']) }
+        } catch {}
+        $cur = $cur.InnerException
+    }
+    return $Ex.Message
+}
+
+$script:CurrentLang = Get-CurrentLanguage
+Load-LangDict $script:CurrentLang
+
+# ============================================================
+#  COLOR PALETTE
+# ============================================================
+function New-Brush([string]$hex) {
+    $b = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
+    try { if ($b.CanFreeze) { $b.Freeze() } } catch {}
+    return $b
+}
+
+$script:ACCENT3 = New-Brush '#F1A630'
+$script:MUTED   = New-Brush '#828296'
+$script:SUCCESS = New-Brush '#48C774'
+$script:ERROR_C = New-Brush '#FF6464'
+
+# ============================================================
+#  UI PUMP (DoEvents equivalent for WPF)
+# ============================================================
+function Pump-Ui {
+    try {
+        $frame = New-Object System.Windows.Threading.DispatcherFrame
+        [void][System.Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvoke(
+            'Background',
+            [System.Windows.Threading.DispatcherOperationCallback]{ param($f) $f.Continue = $false; return $null },
+            $frame)
+        [System.Windows.Threading.Dispatcher]::PushFrame($frame)
+    } catch {}
+}
+
+function Show-Msg([string]$Text, [string]$Title, $Buttons = 'OK', $Icon = 'None') {
+    try { return [System.Windows.MessageBox]::Show($script:window, $Text, $Title, $Buttons, $Icon) }
+    catch { return [System.Windows.MessageBox]::Show($Text, $Title, $Buttons, $Icon) }
+}
+
+# ============================================================
+#  WPF WINDOW
+# ============================================================
+$stylesXaml = @'
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="#262630"/>
+      <Setter Property="BorderBrush" Value="#63B3ED"/>
+      <Setter Property="BorderThickness" Value="0,3,0,0"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="16,12,16,14"/>
+    </Style>
+
+    <Style x:Key="BtnPrimary" TargetType="Button">
+      <Setter Property="Background" Value="#63B3ED"/>
+      <Setter Property="Foreground" Value="#121216"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.9"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnGhost" TargetType="Button">
+      <Setter Property="Foreground" Value="#828296"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#262630"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnGhostClose" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter x:Name="cp" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#FF6464"/>
+                <Setter TargetName="cp" Property="TextElement.Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#DCDCE6"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Border x:Name="box" Width="14" Height="14" Background="#1C1C23" BorderBrush="#828296" BorderThickness="1" CornerRadius="7" Margin="0,1,6,0" VerticalAlignment="Top">
+                <Ellipse x:Name="check" Width="6" Height="6" Fill="#63B3ED" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+              </Border>
+              <ContentPresenter Grid.Column="1" VerticalAlignment="Top" TextElement.Foreground="{TemplateBinding Foreground}">
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="box" Property="BorderBrush" Value="#63B3ED"/>
+                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ComboBox">
+      <Setter Property="Background" Value="#1C1C23"/>
+      <Setter Property="Foreground" Value="#DCDCE6"/>
+      <Setter Property="BorderBrush" Value="#828296"/>
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6"/>
+              <ToggleButton x:Name="ToggleButton" Background="Transparent" BorderThickness="0" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="Transparent"/>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" TextElement.Foreground="{TemplateBinding Foreground}" Margin="8,0,24,0" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+              <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#828296" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" IsHitTestVisible="False"/>
+              <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Slide">
+                <Border Background="#1C1C23" BorderBrush="#828296" BorderThickness="1" CornerRadius="6" Margin="0,2,0,0" MinWidth="{TemplateBinding ActualWidth}">
+                  <ScrollViewer MaxHeight="220">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#DCDCE6"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="bd" Background="Transparent" Padding="{TemplateBinding Padding}">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#33333F"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#63B3ED"/>
+                <Setter Property="Foreground" Value="#121216"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border Background="#4A4A5C" CornerRadius="4" Margin="2,0,2,0"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+'@
+
+$xamlMain = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Name="win" Title="" Width="1180" Height="750"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True">
+  <Window.Resources>
+__STYLES__
+  </Window.Resources>
+
+  <Grid>
+    <Border CornerRadius="16" Background="#121216" BorderBrush="#262630" BorderThickness="1">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="46"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title bar -->
+        <Grid x:Name="titleBar" Grid.Row="0" Background="Transparent">
+          <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+            <Border x:Name="icoBadge" Width="18" Height="18" CornerRadius="5" Margin="0,0,10,0">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                  <GradientStop Color="#63B3ED" Offset="0"/>
+                  <GradientStop Color="#48DB9B" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <Image x:Name="icoImg" Width="18" Height="18" Margin="0,0,10,0" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock x:Name="lTitleBar" FontSize="12" FontWeight="SemiBold" Foreground="#828296" VerticalAlignment="Center"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+            <Button x:Name="btnLang" Style="{StaticResource BtnGhost}" Foreground="#63B3ED" Width="46" Height="28" FontSize="11.5" FontWeight="Bold" Margin="0,0,8,0"/>
+            <Button x:Name="btnMin" Style="{StaticResource BtnGhost}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE921;"/>
+            <Button x:Name="btnX" Style="{StaticResource BtnGhostClose}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE8BB;"/>
+          </StackPanel>
+        </Grid>
+
+        <!-- Content -->
+        <Grid Grid.Row="1" Margin="20,0,12,14">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+
+          <!-- Header -->
+          <Grid Grid.Row="0" Margin="0,0,8,12">
+            <StackPanel>
+              <TextBlock x:Name="lAppTitle" FontSize="26" FontWeight="Bold" Foreground="#63B3ED"/>
+              <TextBlock x:Name="lAppSub" FontSize="12.5" Foreground="#828296" Margin="0,2,0,0" TextWrapping="Wrap"/>
+              <TextBlock x:Name="lHeaderNote" FontSize="11" Foreground="#F1A630" Margin="0,3,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Grid>
+
+          <!-- Cards (Grid layout for exact alignment) -->
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <Grid Margin="0,0,8,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
+              <!-- LEFT COLUMN -->
+              <!-- Row 0: Devices -->
+              <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,0,14">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <TextBlock x:Name="lS1Title" Grid.ColumnSpan="2" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                  <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock x:Name="lVidLbl" FontSize="11" FontWeight="Bold" Foreground="#DCDCE6" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="cbVideo" Height="28" FontSize="11" Margin="0,0,0,10"/>
+                    <TextBlock x:Name="lAudLbl" FontSize="11" FontWeight="Bold" Foreground="#DCDCE6" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="cbAudio" Height="28" FontSize="11"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="1" Width="180" VerticalAlignment="Top" Margin="0,18,0,0">
+                    <Button x:Name="btnScan" Style="{StaticResource BtnPrimary}" Background="#63B3ED" Height="32" FontSize="12"/>
+                    <TextBlock x:Name="lScanStatus" FontSize="10.5" Foreground="#828296" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Row 1 & 2: Other Options -->
+              <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,0,14">
+                <StackPanel Grid.IsSharedSizeScope="True">
+                  <TextBlock x:Name="lS5Title" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lAudioModeLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbAudioModeWasapi" Grid.Column="2" GroupName="AudioMode" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbAudioModeFfplay" Grid.Column="3" GroupName="AudioMode" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lScLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbScNo" Grid.Column="2" GroupName="Shortcut" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbScYes" Grid.Column="3" GroupName="Shortcut" IsChecked="True" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lIccLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbIccNo" Grid.Column="2" GroupName="Icc" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbIccYes" Grid.Column="3" GroupName="Icc" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lOsdLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbOsdNo" Grid.Column="2" GroupName="Osd" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbOsdYes" Grid.Column="3" GroupName="Osd" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lBorderLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbBorderNo" Grid.Column="1" GroupName="Border" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbBorderOnly" Grid.Column="2" GroupName="Border" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbBorderBoth" Grid.Column="3" GroupName="Border" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lAutoCheckLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbAutoCheckNo" Grid.Column="2" GroupName="AutoCheck" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbAutoCheckYes" Grid.Column="3" GroupName="AutoCheck" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,7">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lHoverVolumeLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbHoverVolumeNo" Grid.Column="2" GroupName="HoverVolume" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbHoverVolumeYes" Grid.Column="3" GroupName="HoverVolume" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid Margin="0,0,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColA"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColB"/>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="ColC"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lVideoFormatLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <ComboBox x:Name="cbVideoFormat" Grid.Column="1" Grid.ColumnSpan="3" Height="26" FontSize="11" HorizontalAlignment="Stretch"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Row 3: Date Format -->
+              <Border Grid.Row="3" Grid.Column="0" Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock x:Name="lS2Title" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                  <RadioButton x:Name="rbEU" GroupName="DateFmt" IsChecked="True" Margin="0,0,0,6"/>
+                  <RadioButton x:Name="rbISO" GroupName="DateFmt" Margin="0,0,0,6"/>
+                  <RadioButton x:Name="rbUS" GroupName="DateFmt"/>
+                </StackPanel>
+              </Border>
+
+              <!-- RIGHT COLUMN -->
+              <!-- Row 0: Record Time -->
+              <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource Card}" Margin="0,0,0,14">
+                <StackPanel>
+                  <TextBlock x:Name="lS4Title" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="lS4Note" FontSize="11.5" Foreground="#DCC882" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                  <RadioButton x:Name="rbRec30" GroupName="RecTime" IsChecked="True" Margin="0,0,0,6"/>
+                  <RadioButton x:Name="rbRec60" GroupName="RecTime" Margin="0,0,0,6"/>
+                  <RadioButton x:Name="rbRec90" GroupName="RecTime" Margin="0,0,0,6"/>
+                  <RadioButton x:Name="rbRec120" GroupName="RecTime"/>
+                </StackPanel>
+              </Border>
+
+              <!-- Row 1: Shaders -->
+              <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}" Margin="0,0,0,14">
+                <StackPanel>
+                  <TextBlock x:Name="lS3Title" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="lS3Note" FontSize="11.5" Foreground="#DCC882" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                  <RadioButton x:Name="rbShOff" GroupName="Shader" IsChecked="True" Margin="0,0,0,6"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <RadioButton x:Name="rbShOnS" Grid.Column="0" GroupName="Shader" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbShOnA" Grid.Column="1" GroupName="Shader"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Row 2: Audio Options -->
+              <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}" Margin="0,0,0,14">
+                <StackPanel>
+                  <TextBlock x:Name="lS4AudioTitle" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                  <TextBlock x:Name="lPeriodLabel" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                  <WrapPanel Margin="0,0,0,10">
+                    <RadioButton x:Name="rbPeriodMin" GroupName="Period" IsChecked="True" Margin="0,0,16,4"/>
+                    <RadioButton x:Name="rbPeriodFund" GroupName="Period" Margin="0,0,16,4"/>
+                    <RadioButton x:Name="rbPeriodDef" GroupName="Period" Margin="0,0,16,4"/>
+                    <RadioButton x:Name="rbPeriodMax" GroupName="Period" Margin="0,0,0,4"/>
+                  </WrapPanel>
+                  <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="200"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lBufferSizeLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <ComboBox x:Name="cbBufferSize" Grid.Column="1" Height="26" FontSize="11"/>
+                  </Grid>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="lZeroFillLabel" Grid.Column="0" FontSize="10.5" FontWeight="Bold" Foreground="#F1A630" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="rbZeroFillPop" Grid.Column="1" GroupName="ZeroFill" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <RadioButton x:Name="rbZeroFillSilence" Grid.Column="2" GroupName="ZeroFill" VerticalAlignment="Center"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Row 3: Actions -->
+              <Border Grid.Row="3" Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock x:Name="lActTitle" FontSize="13" FontWeight="Bold" Foreground="#63B3ED" Margin="0,0,0,8"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="88"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="cbMenuLang" Grid.Column="0" Height="36" FontSize="12" Margin="0,0,8,0"/>
+                    <Button x:Name="btnMenuToggle" Grid.Column="1" Style="{StaticResource BtnPrimary}" Background="#F1A630" Height="36" FontSize="12" Margin="0,0,8,0"/>
+                    <Button x:Name="btnDefaultOpts" Grid.Column="2" Style="{StaticResource BtnPrimary}" Background="#828296" Height="36" FontSize="12" Margin="0,0,8,0"/>
+                    <Button x:Name="btnApply" Grid.Column="3" Style="{StaticResource BtnPrimary}" Background="#48DB9B" Height="36" FontSize="12"/>
+                  </Grid>
+                  <TextBlock x:Name="lStatus" FontSize="12" Foreground="#828296" TextWrapping="Wrap" TextAlignment="Center" MinHeight="20" Margin="0,10,0,0"/>
+                </StackPanel>
+              </Border>
+
+            </Grid>
+          </ScrollViewer>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
+'@
+
+$xaml = $xamlMain.Replace('__STYLES__', $stylesXaml)
+try {
+    $window = [System.Windows.Markup.XamlReader]::Parse($xaml)
+} catch {
+    [System.Windows.MessageBox]::Show((T 'MsgXamlError') + "`r`n" + $_.Exception.Message, (T 'MsgErrorTitle'), 'OK', 'Error') | Out-Null
+    exit 1
+}
+$script:window = $window
+
+# Find all controls (each one becomes a script-scope variable with the same name)
+$controlNames = @(
+    'titleBar','btnLang','btnMin','btnX','lTitleBar','icoBadge','icoImg','lAppTitle','lAppSub','lHeaderNote',
+    'lS1Title','lVidLbl','cbVideo','lAudLbl','cbAudio','btnScan','lScanStatus',
+    'lS5Title','lAudioModeLabel','rbAudioModeWasapi','rbAudioModeFfplay','lScLabel','rbScNo','rbScYes',
+    'lIccLabel','rbIccNo','rbIccYes','lOsdLabel','rbOsdNo','rbOsdYes','lBorderLabel','rbBorderNo',
+    'rbBorderOnly','rbBorderBoth','lAutoCheckLabel','rbAutoCheckNo','rbAutoCheckYes','lHoverVolumeLabel',
+    'rbHoverVolumeNo','rbHoverVolumeYes','lVideoFormatLabel','cbVideoFormat','lS2Title','rbEU','rbISO','rbUS',
+    'lS4Title','lS4Note','rbRec30','rbRec60','rbRec90','rbRec120','lS3Title','lS3Note','rbShOff','rbShOnS',
+    'rbShOnA','lS4AudioTitle','lPeriodLabel','rbPeriodMin','rbPeriodFund','rbPeriodDef','rbPeriodMax',
+    'lBufferSizeLabel','cbBufferSize','lZeroFillLabel','rbZeroFillPop','rbZeroFillSilence','lActTitle',
+    'cbMenuLang','btnMenuToggle','btnDefaultOpts','btnApply','lStatus'
+)
+foreach ($n in $controlNames) { Set-Variable -Name $n -Value $window.FindName($n) -Scope Script }
+
+# ============================================================
+#  WINDOW ICON + Height Fit
+# ============================================================
+$script:IconPath = $null
+foreach ($cand in @(
+    (Join-Path $script:RootDir 'data\icon\setupmsc.ico'),
+    $(if ($PSScriptRoot) { Join-Path $PSScriptRoot '..\icon\setupmsc.ico' }),
+    $(if ($PSScriptRoot) { Join-Path $PSScriptRoot 'icon\setupmsc.ico' })
+)) {
+    if ($cand -and (Test-Path -LiteralPath $cand)) { $script:IconPath = (Resolve-Path -LiteralPath $cand).Path; break }
+}
+if ($script:IconPath) {
+    try {
+        $icoBytes = [System.IO.File]::ReadAllBytes($script:IconPath)
+        $icoStream = New-Object System.IO.MemoryStream(,$icoBytes)
+        $icoDecoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder($icoStream, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+        $frames = @($icoDecoder.Frames)
+        if ($frames.Count -gt 0) {
+            $window.Icon = $frames[0]
+            $big = @($frames | Where-Object { $_.PixelWidth -ge 36 } | Sort-Object { $_.PixelWidth })
+            $pick = if ($big.Count -gt 0) { $big[0] } else { ($frames | Sort-Object { $_.PixelWidth } | Select-Object -Last 1) }
+            $icoImg.Source = $pick
+            $icoImg.Visibility = 'Visible'
+            $icoBadge.Visibility = 'Collapsed'
+        }
+    } catch { }
+}
+
+# Never bigger than the screen work area
+try {
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    if ($window.Height -gt ($wa.Height - 16)) { $window.Height = [math]::Max(560, $wa.Height - 16) }
+    if ($window.Width  -gt ($wa.Width  - 16)) { $window.Width  = [math]::Max(900, $wa.Width  - 16) }
+} catch { }
+
+# ============================================================
+#  STATE + STATUS LINES
+# ============================================================
+$script:Closing     = $false
+$script:StatusKey   = 'StatusReady'
+$script:StatusArgs  = @()
+$script:StatusBrush = $script:MUTED
+$script:ScanKey     = $null
+$script:ScanArgs    = @()
+$script:ScanBrush   = $script:MUTED
+
+function Render-Status {
+    $script:lStatus.Text = Format-TKey $script:StatusKey $script:StatusArgs
+    $script:lStatus.Foreground = $script:StatusBrush
+}
+function Set-Status([string]$Key, $Brush, [object[]]$FmtArgs) {
+    $script:StatusKey   = $Key
+    $script:StatusArgs  = $FmtArgs
+    $script:StatusBrush = if ($Brush) { $Brush } else { $script:MUTED }
+    Render-Status
+}
+
+function Render-ScanStatus {
+    if ($script:ScanKey) { $script:lScanStatus.Text = Format-TKey $script:ScanKey $script:ScanArgs }
+    else { $script:lScanStatus.Text = '' }
+    $script:lScanStatus.Foreground = $script:ScanBrush
+}
+function Set-ScanStatus([string]$Key, $Brush, [object[]]$FmtArgs) {
+    $script:ScanKey   = $Key
+    $script:ScanArgs  = $FmtArgs
+    $script:ScanBrush = if ($Brush) { $Brush } else { $script:MUTED }
+    Render-ScanStatus
+}
+
+# ============================================================
+#  COMBOBOXES
+# ============================================================
+function New-ComboItem([string]$Content, [string]$Tag) {
+    $i = New-Object System.Windows.Controls.ComboBoxItem
+    $i.Content = $Content
+    $i.Tag = $Tag
+    return $i
+}
+
+function Fill-BufferCombo {
+    $idx = $script:cbBufferSize.SelectedIndex
+    $script:cbBufferSize.Items.Clear()
+    $opts = @( @('12','S5BufOpt1'), @('20','S5BufOpt2'), @('25','S5BufOpt3'), @('30','S5BufOpt4'), @('50','S5BufOpt5'), @('100','S5BufOpt6') )
+    foreach ($o in $opts) { [void]$script:cbBufferSize.Items.Add((New-ComboItem (T $o[1]) $o[0])) }
+    if ($idx -ge 0 -and $idx -lt $script:cbBufferSize.Items.Count) { $script:cbBufferSize.SelectedIndex = $idx }
+    else { $script:cbBufferSize.SelectedIndex = 2 }
+}
+
+function Fill-VideoFormatCombo {
+    $idx = $script:cbVideoFormat.SelectedIndex
+    $script:cbVideoFormat.Items.Clear()
+    foreach ($f in @('auto','mjpeg','yuyv422','nv12','i420','h264')) {
+        $shown = if ($f -eq 'auto') { T 'S5VideoFormatAuto' } else { $f }
+        [void]$script:cbVideoFormat.Items.Add((New-ComboItem $shown $f))
+    }
+    if ($idx -ge 0 -and $idx -lt $script:cbVideoFormat.Items.Count) { $script:cbVideoFormat.SelectedIndex = $idx }
+    else { $script:cbVideoFormat.SelectedIndex = 0 }
+}
+
+function Fill-LangCombo {
+    $script:cbMenuLang.Items.Clear()
+    foreach ($l in (Get-AvailableLanguages)) { [void]$script:cbMenuLang.Items.Add($l.ToUpper()) }
+    Select-LangCombo $script:CurrentLang
+}
+function Select-LangCombo([string]$lang) {
+    if (-not $script:cbMenuLang) { return }
     $lang = ("" + $lang).ToLower()
-    for ($i = 0; $i -lt $cbMenuLang.Items.Count; $i++) {
-        if ($cbMenuLang.Items[$i].ToString().ToLower() -eq $lang) {
-            $cbMenuLang.SelectedIndex = $i
+    for ($i = 0; $i -lt $script:cbMenuLang.Items.Count; $i++) {
+        if ($script:cbMenuLang.Items[$i].ToString().ToLower() -eq $lang) {
+            $script:cbMenuLang.SelectedIndex = $i
             return
         }
     }
-    if ($cbMenuLang.Items.Count -gt 0 -and $cbMenuLang.SelectedIndex -lt 0) {
-        $cbMenuLang.SelectedIndex = 0
+    if ($script:cbMenuLang.Items.Count -gt 0 -and $script:cbMenuLang.SelectedIndex -lt 0) {
+        $script:cbMenuLang.SelectedIndex = 0
     }
 }
 
 # ============================================================
-#  FORM ICON
+#  APPLY LANGUAGE
 # ============================================================
-function Get-AppIcon {
+function Apply-Lang {
+    $window.Title    = T 'Title'
+    $lTitleBar.Text  = T 'Title'
+    $btnLang.Content = $script:CurrentLang.ToUpper()
+
+    $lAppTitle.Text   = T 'AppTitle'
+    $lAppSub.Text     = T 'HeaderSub'
+    $lHeaderNote.Text = T 'HeaderNote'
+
+    $lS1Title.Text      = T 'S1Title'
+    $lS5Title.Text      = T 'S5Title'
+    $lS2Title.Text      = T 'S2Title'
+    $lS4Title.Text      = T 'S4Title'
+    $lS3Title.Text      = T 'S3Title'
+    $lS4AudioTitle.Text = T 'S4AudioTitle'
+    $lActTitle.Text     = T 'ActionsTitle'
+
+    $lVidLbl.Text    = T 'S1VidLbl'
+    $lAudLbl.Text    = T 'S1AudLbl'
+    $btnScan.Content = T 'S1ScanBtn'
+
+    $rbISO.Content = T 'S2Opt1'
+    $rbEU.Content  = T 'S2Opt2'
+    $rbUS.Content  = T 'S2Opt3'
+
+    $lS3Note.Text    = T 'S3Note'
+    $rbShOff.Content = T 'S3No'
+    $rbShOnS.Content = T 'S3Sharpen'
+    $rbShOnA.Content = T 'S3AA'
+
+    $lS4Note.Text     = T 'S4Note'
+    $rbRec30.Content  = T 'S4Opt1'
+    $rbRec60.Content  = T 'S4Opt2'
+    $rbRec90.Content  = T 'S4Opt3'
+    $rbRec120.Content = T 'S4Opt4'
+
+    $lAudioModeLabel.Text      = T 'S5AudioModeTitle'
+    $rbAudioModeWasapi.Content = T 'S5AudioModeWasapi'
+    $rbAudioModeFfplay.Content = T 'S5AudioModeFfplay'
+    $lScLabel.Text             = T 'S5Shortcut'
+    $lIccLabel.Text            = T 'S5IccTitle'
+    $lOsdLabel.Text            = T 'S5OsdTitle'
+    $lBorderLabel.Text         = T 'S5BorderTitle'
+    $lAutoCheckLabel.Text      = T 'S5AutoCheckTitle'
+    $lHoverVolumeLabel.Text    = T 'S5HoverVolumeTitle'
+    $lVideoFormatLabel.Text    = T 'S5VideoFormatTitle'
+
+    $rbScNo.Content         = T 'S5No'
+    $rbScYes.Content        = T 'S5Yes'
+    $rbIccNo.Content        = T 'S5No'
+    $rbIccYes.Content       = T 'S5Yes'
+    $rbOsdNo.Content        = T 'S5No'
+    $rbOsdYes.Content       = T 'S5Yes'
+    $rbBorderNo.Content     = T 'S5No'
+    $rbBorderOnly.Content   = T 'S5BorderOnly'
+    $rbBorderBoth.Content   = T 'S5BorderBoth'
+    $rbAutoCheckNo.Content  = T 'S5No'
+    $rbAutoCheckYes.Content = T 'S5Yes'
+    $rbHoverVolumeNo.Content  = T 'S5No'
+    $rbHoverVolumeYes.Content = T 'S5Yes'
+
+    $lPeriodLabel.Text     = T 'S5PeriodTitle'
+    $rbPeriodMin.Content   = T 'S5PeriodMin'
+    $rbPeriodFund.Content  = T 'S5PeriodFund'
+    $rbPeriodDef.Content   = T 'S5PeriodDef'
+    $rbPeriodMax.Content   = T 'S5PeriodMax'
+    $lBufferSizeLabel.Text = T 'S5BufferTitle'
+    $lZeroFillLabel.Text   = T 'S5ZeroFillTitle'
+    $rbZeroFillPop.Content     = T 'S5ZeroPop'
+    $rbZeroFillSilence.Content = T 'S5ZeroSilence'
+
+    Fill-BufferCombo
+    Fill-VideoFormatCombo
+
+    $btnApply.Content       = T 'ApplyBtn'
+    $btnMenuToggle.Content  = T 'ApplyLangBtn'
+    $btnDefaultOpts.Content = T 'BtnDefaultOpts'
+
+    Render-ScanStatus
+    Render-Status
+    Select-LangCombo $script:CurrentLang
+}
+
+# ============================================================
+#  FILE HELPERS
+# ============================================================
+# Filled while Apply runs so the final message can report what really happened
+$script:ApplyWritten      = New-Object System.Collections.Generic.List[string]
+$script:ApplySkipped      = New-Object System.Collections.Generic.List[string]
+$script:ApplyUrlFallbacks = New-Object System.Collections.Generic.List[string]
+
+function Get-RelPath([string]$path) {
+    if ($path.StartsWith($script:RootDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $path.Substring($script:RootDir.Length).TrimStart('\')
+    }
+    return $path
+}
+
+function Update-File([string]$path, [hashtable]$map) {
+    if (-not (Test-Path $path)) { [void]$script:ApplySkipped.Add((Get-RelPath $path)); return }
+    $c = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+    foreach ($k in $map.Keys) { $c = $c -replace $k, $map[$k] }
+    [System.IO.File]::WriteAllText($path, $c, $script:Utf8NoBom)
+    [void]$script:ApplyWritten.Add((Get-RelPath $path))
+}
+
+function Ensure-Shortcut([string]$destPath, [string]$targetExe, [string]$workingDir, [string]$iconPath) {
     try {
-        $iconPath = Join-Path $script:RootDir 'data\icon\setupmsc.ico'
-        if (Test-Path -LiteralPath $iconPath) {
-            return New-Object System.Drawing.Icon($iconPath)
-        }
-    } catch {}
-    try {
-        if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
-            return [System.Drawing.Icon]::ExtractAssociatedIcon($PSCommandPath)
-        }
-    } catch {}
-    try {
-        $exePath = [System.Windows.Forms.Application]::ExecutablePath
-        if ($exePath -and (Test-Path -LiteralPath $exePath)) {
-            return [System.Drawing.Icon]::ExtractAssociatedIcon($exePath)
-        }
-    } catch {}
-    return $null
-}
-
-# ============================================================
-#  COLORS & FONTS
-# ============================================================
-$script:BG      = [System.Drawing.Color]::FromArgb(18,  18,  22)
-$script:SURFACE = [System.Drawing.Color]::FromArgb(28,  28,  35)
-$script:CARD    = [System.Drawing.Color]::FromArgb(38,  38,  48)
-$script:ACCENT  = [System.Drawing.Color]::FromArgb(99,  179, 237)
-$script:ACCENT2 = [System.Drawing.Color]::FromArgb(72,  219, 155)
-$script:ACCENT3 = [System.Drawing.Color]::FromArgb(241, 166, 48)
-$script:TEXT    = [System.Drawing.Color]::FromArgb(220, 220, 230)
-$script:MUTED   = [System.Drawing.Color]::FromArgb(130, 130, 150)
-$script:SUCCESS = [System.Drawing.Color]::FromArgb(72,  199, 116)
-$script:ERROR_C = [System.Drawing.Color]::FromArgb(255, 100, 100)
-$script:NOTE_C  = [System.Drawing.Color]::FromArgb(220, 200, 130)
-
-$FontTitle        = New-Object System.Drawing.Font("Segoe UI", 18,   [System.Drawing.FontStyle]::Bold)
-$FontSub          = New-Object System.Drawing.Font("Segoe UI",  9,   [System.Drawing.FontStyle]::Regular)
-$FontBold         = New-Object System.Drawing.Font("Segoe UI",  9,   [System.Drawing.FontStyle]::Bold)
-$FontBtn          = New-Object System.Drawing.Font("Segoe UI", 10,   [System.Drawing.FontStyle]::Bold)
-$FontSmall        = New-Object System.Drawing.Font("Segoe UI",  8,   [System.Drawing.FontStyle]::Regular)
-$FontNote         = New-Object System.Drawing.Font("Segoe UI",  9,   [System.Drawing.FontStyle]::Regular)
-$FontSectionTitle = New-Object System.Drawing.Font("Segoe UI",  9,   [System.Drawing.FontStyle]::Bold)
-$FontLangBtn      = New-Object System.Drawing.Font("Segoe UI", 11,   [System.Drawing.FontStyle]::Bold)
-$FontSmallBold    = New-Object System.Drawing.Font("Segoe UI",  8,   [System.Drawing.FontStyle]::Bold)
-$FontHeaderNote   = New-Object System.Drawing.Font("Segoe UI", 8.5,  [System.Drawing.FontStyle]::Regular)
-
-# ============================================================
-#  LANGUAGE STRINGS (EN / ES)
-# ============================================================
-$script:Lang = @{}
-$script:Lang["EN"] = @{
-    Title       = "MPV-SW-Capture - Setup"
-    HeaderSub   = "Initial Setup  -  Configure your Capture Card and preferences."
-    HeaderNote  = "You can use the MENU button below, without needing to use the rest of options."
-    LangLabel   = "GUI Language:"
-    ActionsTitle= "ACTIONS"
-
-    S1Title     = "CHOOSE YOUR CAPTURE CARD DEVICE AUDIO AND VIDEO"
-    S1VidLbl    = "Video device"
-    S1AudLbl    = "Audio device"
-    S1ScanBtn   = "Scan Devices"
-    S1Scanning  = "Scanning..."
-    S1Found     = "{0} video,  {1} audio device(s) found"
-    S1NoDevices = "No devices found. Is ffplay in PATH?"
-
-    S2Title     = "SELECT DATE FORMAT FOR FILE NAMES IN SCREENSHOTS AND RECORDS"
-    S2Opt1      = "Japan / Korea  (yyyy-MM-dd)"
-    S2Opt2      = "Latin America / Europe  (dd-MM-yyyy)"
-    S2Opt3      = "USA / Canada  (MM-dd-yyyy)"
-
-    S3Title     = "CHOOSE IF YOU WANT TO AUTO START SPECIAL SHADER ON MPV-SW-CAPTURE"
-    S3No        = "NO - Start MPV without Special Shader (Capture Card default)"
-    S3Sharpen   = "Sharpen - Start MPV with Sharpen shader"
-    S3AA        = "Anti-Aliasing - Start MPV with AA shader"
-    S3Note      = "Note: You can choose NOT to start with a Special Shader, or YES to use one of the 2 available recommended Special Shaders: Sharpen or Anti-Aliasing. These Shaders consume very few resources, so you are free to choose whether to use them or not."
-
-    S4Title     = "CHANGE DEFAULT RECORD VIDEO TIME"
-    S4Note      = "Note: You need around 7-10 GB of disk space to record 30 seconds. If you increase to 1 minute, you need twice the disk space. This is temporary space required to successfully create the video, or it will fail. The temporary files auto-delete after creating the compressed video."
-    S4Opt1      = "30 seconds - 7-10 GB disk space (Default)"
-    S4Opt2      = "60 seconds - 14-20 GB disk space"
-    S4Opt3      = "90 seconds - 21-30 GB disk space"
-    S4Opt4      = "120 seconds - 28-40 GB disk space"
-    S4AudioTitle= "CHANGE WASAPI AUDIO OPTIONS"
-
-    S5Title     = "OTHER OPTIONS FOR MPV-SW-Capture"
-    S5Shorcut   = "CREATE DESKTOP AND LOCAL SHORTCUTS"
-    S5IccTitle  = "AUTOSTART WITH YOUR ICC PROFILE"
-    S5OsdTitle  = "AUTOSTART HIDE OSD MESSAGES (Streamer Mode)"
-    S5BorderTitle = "AUTOSTART WINDOW BORDER+TITLE BAR"
-    S5AutoCheckTitle = "AUTO-CHECK FOR UPDATES ON STARTUP"
-    S5AudioModeTitle = "AUTOSTART WITH THE FOLLOWING AUDIO OUTPUT"
-    S5HoverVolumeTitle = "AUTOSTART WITH HOVER VOLUME SIDEBAR"
-    S5VideoFormatTitle = "INPUT VIDEO FORMAT"
-    S5PeriodTitle = "WASAPI PERIOD MODE"
-    S5BufferTitle = "AUDIO BUFFER SIZE (LATENCY VS STABILITY)"
-    S5ZeroFillTitle = "UNDERRUN BEHAVIOR"
-    S5BufOpt1 = "12 ms (Max Low Latency)"
-    S5BufOpt2 = "20 ms"
-    S5BufOpt3 = "25 ms (Recommended)"
-    S5BufOpt4 = "30 ms"
-    S5BufOpt5 = "50 ms"
-    S5BufOpt6 = "100 ms (Max Stability)"
-    S5ZeroPop = "Pop (Reset)"
-    S5ZeroSilence = "Silence (Smooth)"
-    S5No        = "No"
-    S5Yes       = "Yes"
-    S5BorderOnly = "Only border"
-    S5BorderBoth = "Border+T.Bar"
-
-    StatusReady = "Ready. Scan devices then click Apply Setup."
-    StatusDefaultsLoaded = "Defaults loaded. Click Apply Setup to save."
-    ApplyBtn    = "Apply Setup"
-    BtnDefaultOpts = "Default Options"
-    ErrSelect   = "Select video and audio devices first!"
-    DoneMsg     = "Setup applied successfully!`n`nIf shortcut creation was enabled, shortcuts for MPV-SW-Capture were also created on the Desktop and in the root folder."
-    DoneTitle   = "MPV-SW-Capture Setup"
-    DoneStatus  = "Setup complete! All files updated."
-    ErrStatus   = "Error: {0}"
-
-    FfplayFound    = "ffplay.exe: Found!"
-    FfplayNotFound = "ffplay.exe: NOT Found!"
-    MenuFound      = "menu.conf: Found!"
-    ApplyLangBtn   = "Apply Language"
-    MenuToLanguage = "Menu language: {0}!"
-}
-
-$script:Lang["ES"] = @{
-    Title       = "MPV-SW-Capture - Configuracion"
-    HeaderSub   = "Configuracion Inicial  -  Configura tu Tarjeta de Captura y preferencias."
-    HeaderNote  = "Puedes usar el boton MENU de abajo sin necesidad de usar el resto de opciones."
-    LangLabel   = "Idioma del GUI:"
-    ActionsTitle= "ACCIONES"
-
-    S1Title     = "ELIGE TU DISPOSITIVO DE CAPTURA DE AUDIO Y VIDEO"
-    S1VidLbl    = "Dispositivo de video"
-    S1AudLbl    = "Dispositivo de audio"
-    S1ScanBtn   = "Buscar Dispositivos"
-    S1Scanning  = "Buscando..."
-    S1Found     = "{0} video,  {1} dispositivo(s) de audio encontrado(s)"
-    S1NoDevices = "No se encontraron dispositivos. Esta ffplay en el PATH?"
-
-    S2Title     = "SELECCIONA EL FORMATO DE FECHA PARA CAPTURAS Y GRABACIONES"
-    S2Opt1      = "Japon / Corea  (yyyy-MM-dd)"
-    S2Opt2      = "Latinoamerica / Europa  (dd-MM-yyyy)"
-    S2Opt3      = "EE.UU. / Canada  (MM-dd-yyyy)"
-
-    S3Title     = "ELIGE SI QUIERES INICIAR AUTOMATICAMENTE EL SHADER ESPECIAL EN MPV-SW-CAPTURE"
-    S3No        = "NO - Iniciar MPV sin Shader Especial (por defecto de la tarjeta de captura)"
-    S3Sharpen   = "Sharpen (Nitidez) - Iniciar MPV con shader Sharpen"
-    S3AA        = "Anti-Aliasing - Iniciar MPV con shader AA"
-    S3Note      = "Nota: Puedes elegir NO iniciar con un Shader Especial, o SI utilizar uno de los 2 Shaders disponibles recomendados: Nitidez (Sharpen) o Anti-Aliasing. Estos Shaders consumen muy pocos recursos, por lo que puedes elegir libremente si usarlos o no."
-
-    S4Title     = "CAMBIAR EL TIEMPO DE GRABACION DE VIDEO"
-    S4Note      = "Nota: Necesitas alrededor de 7-10 GB de espacio en disco para grabar 30 segundos. Si aumentas a 1 minuto, necesitas el doble. Este espacio temporal es requerido para crear el video correctamente, o fallara. Los archivos temporales se auto-eliminan tras comprimir el video."
-    S4Opt1      = "30 segundos - 7-10 GB de espacio (Por defecto)"
-    S4Opt2      = "60 segundos - 14-20 GB de espacio"
-    S4Opt3      = "90 segundos - 21-30 GB de espacio"
-    S4Opt4      = "120 segundos - 28-40 GB de espacio"
-    S4AudioTitle= "CAMBIAR OPCIONES DE AUDIO WASAPI"
-
-    S5Title     = "OTRAS OPCIONES PARA MPV-SW-Capture"
-    S5Shorcut   = "CREAR ACCESOS DIRECTOS EN EL ESCRITORIO Y LOCAL"
-    S5IccTitle  = "INICIO AUTOMATICO CON TU PERFIL ICC"
-    S5OsdTitle  = "OCULTAR MENSAJES OSD AL INICIO (Modo Streamer)"
-    S5BorderTitle = "BORDE VENTANA+BARRA DE TITULO AL INICIO"
-    S5AutoCheckTitle = "VERIFICAR ACTUALIZACIONES AL INICIO"
-    S5AudioModeTitle = "INICIO AUTOMATICO CON ESTA SALIDA DE AUDIO"
-    S5HoverVolumeTitle = "INICIO AUTOMATICO CON BARRA DE VOLUMEN FLOTANTE"
-    S5VideoFormatTitle = "FORMATO DE VIDEO DE ENTRADA"
-    S5PeriodTitle = "MODO DE PERIODO WASAPI"
-    S5BufferTitle = "TAMANO BUFFER DE AUDIO (LATENCIA VS ESTABILIDAD)"
-    S5ZeroFillTitle = "COMPORTAMIENTO UNDERRUN"
-    S5BufOpt1 = "12 ms (Latencia Minima)"
-    S5BufOpt2 = "20 ms"
-    S5BufOpt3 = "25 ms (Recomendado)"
-    S5BufOpt4 = "30 ms"
-    S5BufOpt5 = "50 ms"
-    S5BufOpt6 = "100 ms (Max. Estabilidad)"
-    S5ZeroPop = "Pop (Reinicio)"
-    S5ZeroSilence = "Silencio (Suave)"
-    S5No        = "No"
-    S5Yes       = "Si"
-    S5BorderOnly = "Solo borde"
-    S5BorderBoth = "Borde+Barra T."
-
-    StatusReady = "Listo. Busca dispositivos y luego haz clic en Aplicar."
-    StatusDefaultsLoaded = "Valores por defecto cargados. Haz clic en Aplicar."
-    ApplyBtn    = "Aplicar"
-    BtnDefaultOpts = "Predeterminados"
-    ErrSelect   = "Selecciona los dispositivos de video y audio primero!"
-    DoneMsg     = "Configuracion aplicada correctamente!`n`nSi la opcion de acceso directo estaba activada, tambien se crearon accesos directos de MPV-SW-Capture en el Escritorio y en la carpeta raiz."
-    DoneTitle   = "Configuracion MPV-SW-Capture"
-    DoneStatus  = "Configuracion completa! Todos los archivos actualizados."
-    ErrStatus   = "Error: {0}"
-
-    FfplayFound    = "ffplay.exe: Encontrado!"
-    FfplayNotFound = "ffplay.exe: NO Encontrado!"
-    MenuFound      = "menu.conf: Encontrado!"
-    ApplyLangBtn   = "Aplicar Idioma"
-    MenuToLanguage = "Idioma del menu: {0}!"
-}
-
-$script:CurrentLang = "EN"
-$script:LastVideoCount = $null
-$script:LastAudioCount = $null
-$script:LastScanState  = "none"
-$script:LastStatusState = "ready"
-$script:LastErrorText   = ""
-$script:LastScanError   = ""
-$script:LastMenuLangSet = ""
-
-function T { param([string]$key) return $script:Lang[$script:CurrentLang][$key] }
-
-# ============================================================
-#  UI HELPERS
-# ============================================================
-function New-Lbl([string]$text,[int]$x,[int]$y,[int]$w,[int]$h,
-                 [System.Drawing.Font]$font,[System.Drawing.Color]$color) {
-    if (-not $font)     { $font  = $FontSub }
-    if ($color.IsEmpty) { $color = $script:TEXT }
-    $l = New-Object System.Windows.Forms.Label
-    $l.Text=$text
-    $l.Location=[System.Drawing.Point]::new($x,$y)
-    $l.Size=[System.Drawing.Size]::new($w,$h)
-    $l.Font=$font
-    $l.ForeColor=$color
-    $l.BackColor=[System.Drawing.Color]::Transparent
-    $l.AutoSize=$false
-    return $l
-}
-
-function New-CB([int]$x,[int]$y,[int]$w) {
-    $c = New-Object System.Windows.Forms.ComboBox
-    $c.Location=[System.Drawing.Point]::new($x,$y)
-    $c.Size=[System.Drawing.Size]::new($w,28)
-    $c.DropDownStyle='DropDownList'
-    $c.Font=$FontSub
-    $c.BackColor=$script:CARD
-    $c.ForeColor=$script:TEXT
-    $c.FlatStyle='Flat'
-    return $c
-}
-
-function New-RB([string]$text,[int]$x,[int]$y,[int]$w) {
-    $r = New-Object System.Windows.Forms.RadioButton
-    $r.Text=$text
-    $r.Location=[System.Drawing.Point]::new($x,$y)
-    $r.Size=[System.Drawing.Size]::new($w,22)
-    $r.Font=$FontSub
-    $r.ForeColor=$script:TEXT
-    $r.BackColor=[System.Drawing.Color]::Transparent
-    return $r
-}
-
-function New-Pnl([int]$x,[int]$y,[int]$w,[int]$h,[System.Drawing.Color]$color) {
-    if ($color.IsEmpty) { $color = $script:CARD }
-    $p = New-Object System.Windows.Forms.Panel
-    $p.Location=[System.Drawing.Point]::new($x,$y)
-    $p.Size=[System.Drawing.Size]::new($w,$h)
-    $p.BackColor=$color
-    return $p
-}
-
-function Style-Btn([System.Windows.Forms.Button]$btn,
-                   [System.Drawing.Color]$bg,[System.Drawing.Color]$fg) {
-    if ($bg.IsEmpty) { $bg = $script:ACCENT }
-    if ($fg.IsEmpty) { $fg = $script:BG }
-    $btn.BackColor=$bg
-    $btn.ForeColor=$fg
-    $btn.Font=$FontBtn
-    $btn.FlatStyle='Flat'
-    $btn.FlatAppearance.BorderSize=0
-    $btn.Cursor=[System.Windows.Forms.Cursors]::Hand
-}
-
-function Style-LangBtn([System.Windows.Forms.Button]$btn,[bool]$active) {
-    $btn.Font=$FontLangBtn
-    $btn.FlatStyle='Flat'
-    $btn.FlatAppearance.BorderSize=1
-    $btn.Cursor=[System.Windows.Forms.Cursors]::Hand
-    if ($active) {
-        $btn.BackColor=$script:ACCENT
-        $btn.ForeColor=$script:BG
-        $btn.FlatAppearance.BorderColor=$script:ACCENT
-    } else {
-        $btn.BackColor=$script:SURFACE
-        $btn.ForeColor=$script:MUTED
-        $btn.FlatAppearance.BorderColor=$script:MUTED
+        [ShortcutCreator]::CreateShortcut($destPath, $targetExe, $workingDir, $iconPath, 0)
+        return
+    } catch {
+        [void]$script:ApplyUrlFallbacks.Add($destPath)
     }
-}
-
-function New-CardXY(
-    [System.Windows.Forms.Control]$parent,
-    [int]$x,[int]$y,[int]$w,[int]$h,
-    [string]$titleKey,[string]$noteKey,[bool]$paleYellow
-) {
-    $card = New-Pnl $x $y $w $h $script:CARD
-    $bar  = New-Pnl 0 0 $w 3 $script:ACCENT
-    $card.Controls.Add($bar)
-
-    $lT = New-Lbl (T $titleKey) 14 8 ($w-20) 22 $FontSectionTitle $script:ACCENT
-    $card.Controls.Add($lT)
-
-    if ($noteKey) {
-        $nc = if($paleYellow){$script:NOTE_C}else{$script:MUTED}
-        $lN = New-Object System.Windows.Forms.Label
-        $lN.Text = (T $noteKey)
-        $lN.Location = [System.Drawing.Point]::new(14,34)
-        $lN.Size = [System.Drawing.Size]::new(($w-28),0)
-        $lN.Font = $FontNote
-        $lN.ForeColor = $nc
-        $lN.BackColor = [System.Drawing.Color]::Transparent
-        $lN.AutoSize = $true
-        $lN.MaximumSize = [System.Drawing.Size]::new(($w-28),0)
-        $card.Controls.Add($lN)
-    }
-
-    $parent.Controls.Add($card)
-    return $card
-}
-
-# ============================================================
-#  FORM & CARDS
-# ============================================================
-$formW   = 1140
-$formH   = 680
-$headerH = 68
-
-$leftX   = 20
-$cardW   = 550
-$colGap  = 16
-$rightX  = $leftX + $cardW + $colGap
-
-$row1Y   = 10
-$row2Y   = 196
-$row4Y   = 476
-
-$cTopH      = 170
-$cLeftMidH  = 270
-$cRightMid1 = 130
-$cRightMid2 = 140
-$cBottomH   = 110
-
-$form = New-Object System.Windows.Forms.Form
-try { $appIcon = Get-AppIcon; if($appIcon){ $form.Icon = $appIcon } } catch {}
-$form.ShowInTaskbar = $true
-$form.Text = T 'Title'
-$form.ClientSize = [System.Drawing.Size]::new($formW,$formH)
-$form.MinimumSize = $form.Size
-$form.BackColor = $script:BG
-$form.ForeColor = $script:TEXT
-$form.FormBorderStyle = 'FixedSingle'
-$form.MaximizeBox = $false
-$form.StartPosition = 'CenterScreen'
-$form.Font = $FontSub
-
-$pHeader = New-Pnl 0 0 $formW $headerH $script:SURFACE
-$lAppTitle   = New-Lbl "MPV-SW-Capture" 20 4 380 36 $FontTitle $script:ACCENT
-$lAppSub     = New-Lbl (T "HeaderSub") 22 37 460 18 $FontSub $script:MUTED
-$lLangLbl    = New-Lbl (T "LangLabel") 930 10 90 18 $FontSmall $script:MUTED
-
-$btnEN       = New-Object System.Windows.Forms.Button
-$btnEN.Text  = "EN"
-$btnEN.Location = [System.Drawing.Point]::new(1038,6)
-$btnEN.Size     = [System.Drawing.Size]::new(44,26)
-Style-LangBtn $btnEN $true
-
-$btnES       = New-Object System.Windows.Forms.Button
-$btnES.Text  = "ES"
-$btnES.Location = [System.Drawing.Point]::new(1086,6)
-$btnES.Size     = [System.Drawing.Size]::new(44,26)
-Style-LangBtn $btnES $false
-
-$lHeaderNote = New-Lbl (T "HeaderNote") 710 38 470 18 $FontHeaderNote $script:ACCENT3
-
-$script:EXE_OK  = [System.Drawing.Color]::FromArgb(50, 160, 80)
-$script:EXE_ERR = [System.Drawing.Color]::FromArgb(180, 50, 50)
-
-function Get-FfplayStatus {
-    if (Test-Path (Join-Path $script:RootDir "ffplay.exe")) { return (T "FfplayFound"), $script:EXE_OK }
-    else { return (T "FfplayNotFound"), $script:EXE_ERR }
-}
-function Get-MenuStatus {
-    if (Test-Path (Join-Path $script:RootDir "menu.conf")) { return (T "MenuFound"), $script:EXE_OK }
-    else { return ("menu.conf: NOT Found!"), $script:EXE_ERR }
-}
-
-$lExeFFplay   = New-Lbl "" 520 18 220 16 $FontSmall $script:EXE_OK
-$lExeMenuConf = New-Lbl "" 520 36 220 16 $FontSmall $script:EXE_OK
-
-$pHeader.Controls.AddRange(@($lAppTitle,$lAppSub,$lLangLbl,$btnEN,$btnES,$lHeaderNote,$lExeFFplay,$lExeMenuConf))
-$form.Controls.Add($pHeader)
-
-$pMain = New-Pnl 0 $headerH $formW ($formH-$headerH) $script:BG
-$form.Controls.Add($pMain)
-
-# --- Card Left 1: Devices ---
-$card1 = New-CardXY $pMain $leftX $row1Y $cardW $cTopH "S1Title" $null $false
-$lVidLbl  = New-Lbl (T "S1VidLbl") 14 38 220 18 $FontBold $script:TEXT
-$cbVideo  = New-CB 14 58 320
-$lAudLbl  = New-Lbl (T "S1AudLbl") 14 96 220 18 $FontBold $script:TEXT
-$cbAudio  = New-CB 14 116 320
-
-$btnScan = New-Object System.Windows.Forms.Button
-$btnScan.Text = (T "S1ScanBtn")
-$btnScan.Location = [System.Drawing.Point]::new(356,56)
-$btnScan.Size     = [System.Drawing.Size]::new(170,32)
-Style-Btn $btnScan $script:ACCENT $script:BG
-
-$lScanStatus = New-Lbl "" 356 98 170 44 $FontSmall $script:MUTED
-$card1.Controls.AddRange(@($lVidLbl,$cbVideo,$lAudLbl,$cbAudio,$btnScan,$lScanStatus))
-
-# --- Card Right 1: Record Time (Radio Buttons) ---
-$card3 = New-CardXY $pMain $rightX $row1Y $cardW $cTopH "S4Title" $null $false
-$lS4Note = New-Object System.Windows.Forms.Label
-$lS4Note.Text        = T "S4Note"
-$lS4Note.Location    = [System.Drawing.Point]::new(14,34)
-$lS4Note.Size        = [System.Drawing.Size]::new(530,0)
-$lS4Note.Font        = $FontNote
-$lS4Note.ForeColor   = $script:NOTE_C
-$lS4Note.BackColor   = [System.Drawing.Color]::Transparent
-$lS4Note.AutoSize    = $true
-$lS4Note.MaximumSize = [System.Drawing.Size]::new(530,0)
-$card3.Controls.Add($lS4Note)
-
-$rbRec30  = New-RB (T "S4Opt1") 14 80 520
-$rbRec60  = New-RB (T "S4Opt2") 14 100 520
-$rbRec90  = New-RB (T "S4Opt3") 14 120 520
-$rbRec120 = New-RB (T "S4Opt4") 14 140 520
-$rbRec30.Checked = $true
-$card3.Controls.AddRange(@($rbRec30,$rbRec60,$rbRec90,$rbRec120))
-
-# --- Card Left 2: Other Options ---
-$card5 = New-CardXY $pMain $leftX $row2Y $cardW $cLeftMidH "S5Title" $null $false
-
-$pnlAudioMode = New-Pnl 14 30 520 26 $script:CARD
-$lAudioModeLabel = New-Lbl (T "S5AudioModeTitle") 0 5 300 16 $FontSmallBold $script:ACCENT3
-$rbAudioModeWasapi = New-RB "WASAPI" 320 3 80
-$rbAudioModeFfplay = New-RB "FFPLAY" 420 3 90
-$rbAudioModeWasapi.Checked = $true
-$pnlAudioMode.Controls.AddRange(@($lAudioModeLabel, $rbAudioModeWasapi, $rbAudioModeFfplay))
-
-$pnlSc = New-Pnl 14 54 520 26 $script:CARD
-$lScLabel = New-Lbl (T "S5Shorcut") 0 5 320 16 $FontSmallBold $script:ACCENT3
-$rbScNo   = New-RB (T "S5No")  320 3 50
-$rbScYes  = New-RB (T "S5Yes") 420 3 50
-$rbScYes.Checked = $true
-$pnlSc.Controls.AddRange(@($lScLabel, $rbScNo, $rbScYes))
-
-$pnlIcc = New-Pnl 14 78 520 26 $script:CARD
-$lIccLabel = New-Lbl (T "S5IccTitle") 0 5 300 16 $FontSmallBold $script:ACCENT3
-$rbIccNo   = New-RB (T "S5No")  320 3 50
-$rbIccYes  = New-RB (T "S5Yes") 420 3 50
-$rbIccNo.Checked = $true
-$pnlIcc.Controls.AddRange(@($lIccLabel, $rbIccNo, $rbIccYes))
-
-$pnlOsd = New-Pnl 14 102 520 26 $script:CARD
-$lOsdLabel = New-Lbl (T "S5OsdTitle") 0 5 300 16 $FontSmallBold $script:ACCENT3
-$rbOsdNo   = New-RB (T "S5No")  320 3 50
-$rbOsdYes  = New-RB (T "S5Yes") 420 3 50
-$rbOsdNo.Checked = $true
-$pnlOsd.Controls.AddRange(@($lOsdLabel, $rbOsdNo, $rbOsdYes))
-
-$pnlBorder = New-Pnl 14 126 520 26 $script:CARD
-$lBorderLabel = New-Lbl (T "S5BorderTitle") 0 5 260 16 $FontSmallBold $script:ACCENT3
-$rbBorderNo   = New-RB (T "S5No")        265 3 50
-$rbBorderOnly = New-RB (T "S5BorderOnly") 320 3 100
-$rbBorderBoth = New-RB (T "S5BorderBoth") 420 3 110
-$rbBorderNo.Checked = $true
-$pnlBorder.Controls.AddRange(@($lBorderLabel, $rbBorderNo, $rbBorderOnly, $rbBorderBoth))
-
-$pnlAutoCheck = New-Pnl 14 150 520 26 $script:CARD
-$lAutoCheckLabel = New-Lbl (T "S5AutoCheckTitle") 0 5 300 16 $FontSmallBold $script:ACCENT3
-$rbAutoCheckNo   = New-RB (T "S5No")  320 3 50
-$rbAutoCheckYes  = New-RB (T "S5Yes") 420 3 50
-$rbAutoCheckNo.Checked = $true
-$pnlAutoCheck.Controls.AddRange(@($lAutoCheckLabel, $rbAutoCheckNo, $rbAutoCheckYes))
-
-$pnlHoverVolume = New-Pnl 14 174 520 26 $script:CARD
-$lHoverVolumeLabel = New-Lbl (T "S5HoverVolumeTitle") 0 5 300 16 $FontSmallBold $script:ACCENT3
-$rbHoverVolumeNo   = New-RB (T "S5No")  320 3 50
-$rbHoverVolumeYes  = New-RB (T "S5Yes") 420 3 50
-$rbHoverVolumeNo.Checked = $true
-$pnlHoverVolume.Controls.AddRange(@($lHoverVolumeLabel, $rbHoverVolumeNo, $rbHoverVolumeYes))
-
-# --- Input Video Format Panel ---
-$pnlVideoFormat = New-Pnl 14 198 520 26 $script:CARD
-$lVideoFormatLabel = New-Lbl (T "S5VideoFormatTitle") 0 5 280 16 $FontSmallBold $script:ACCENT3
-$cbVideoFormat = New-Object System.Windows.Forms.ComboBox
-$cbVideoFormat.Location = [System.Drawing.Point]::new(285, 2)
-$cbVideoFormat.Size = [System.Drawing.Size]::new(235, 24)
-$cbVideoFormat.DropDownStyle = 'DropDownList'
-$cbVideoFormat.Font = $FontSub
-$cbVideoFormat.BackColor = $script:CARD
-$cbVideoFormat.ForeColor = $script:TEXT
-$cbVideoFormat.FlatStyle = 'Flat'
-[void]$cbVideoFormat.Items.AddRange(@('auto', 'mjpeg', 'yuyv422', 'nv12', 'i420', 'h264'))
-$cbVideoFormat.SelectedIndex = 0
-$pnlVideoFormat.Controls.AddRange(@($lVideoFormatLabel, $cbVideoFormat))
-
-$card5.Controls.AddRange(@($pnlAudioMode, $pnlSc, $pnlIcc, $pnlOsd, $pnlBorder, $pnlAutoCheck, $pnlHoverVolume, $pnlVideoFormat))
-
-# --- Card Right 2: Shaders ---
-$card4 = New-CardXY $pMain $rightX $row2Y $cardW $cRightMid1 "S3Title" $null $false
-$lS3Note = New-Object System.Windows.Forms.Label
-$lS3Note.Text        = T "S3Note"
-$lS3Note.Location    = [System.Drawing.Point]::new(14,34)
-$lS3Note.Size        = [System.Drawing.Size]::new(530,0)
-$lS3Note.Font        = $FontNote
-$lS3Note.ForeColor   = $script:NOTE_C
-$lS3Note.BackColor   = [System.Drawing.Color]::Transparent
-$lS3Note.AutoSize    = $true
-$lS3Note.MaximumSize = [System.Drawing.Size]::new(530,0)
-$card4.Controls.Add($lS3Note)
-
-$rbShOff = New-RB (T "S3No") 14 85 520
-$rbShOnS = New-RB (T "S3Sharpen") 14 107 250
-$rbShOnA = New-RB (T "S3AA") 270 107 250
-$rbShOff.Checked = $true
-$card4.Controls.AddRange(@($rbShOff, $rbShOnS, $rbShOnA))
-
-# --- Card Right 3: Audio Options ---
-$card6 = New-CardXY $pMain $rightX ($row2Y + $cRightMid1 + 10) $cardW $cRightMid2 "S4AudioTitle" $null $false
-
-$pnlPeriod = New-Pnl 14 30 520 50 $script:CARD
-$lPeriodLabel = New-Lbl (T "S5PeriodTitle") 0 2 520 16 $FontSmallBold $script:ACCENT3
-$rbPeriodMin  = New-RB "minimum"     4   24 100
-$rbPeriodFund = New-RB "fundamental" 110 24 120
-$rbPeriodDef  = New-RB "default"     240 24 90
-$rbPeriodMax  = New-RB "maximum"     340 24 100
-$rbPeriodMin.Checked = $true
-$pnlPeriod.Controls.AddRange(@($lPeriodLabel, $rbPeriodMin, $rbPeriodFund, $rbPeriodDef, $rbPeriodMax))
-$card6.Controls.Add($pnlPeriod)
-
-$pnlBufferSize = New-Pnl 14 85 520 26 $script:CARD
-$lBufferSizeLabel = New-Lbl (T "S5BufferTitle") 0 5 320 16 $FontSmallBold $script:ACCENT3
-$cbBufferSize = New-Object System.Windows.Forms.ComboBox
-$cbBufferSize.Location = [System.Drawing.Point]::new(325, 1)
-$cbBufferSize.Size = [System.Drawing.Size]::new(195, 24)
-$cbBufferSize.DropDownStyle = 'DropDownList'
-$cbBufferSize.Font = $FontSub
-$cbBufferSize.BackColor = $script:CARD
-$cbBufferSize.ForeColor = $script:TEXT
-$cbBufferSize.FlatStyle = 'Flat'
-[void]$cbBufferSize.Items.AddRange(@( (T "S5BufOpt1"), (T "S5BufOpt2"), (T "S5BufOpt3"), (T "S5BufOpt4"), (T "S5BufOpt5"), (T "S5BufOpt6") ))
-$cbBufferSize.SelectedIndex = 2
-$pnlBufferSize.Controls.AddRange(@($lBufferSizeLabel, $cbBufferSize))
-$card6.Controls.Add($pnlBufferSize)
-
-$pnlZeroFill = New-Pnl 14 115 520 26 $script:CARD
-$lZeroFillLabel = New-Lbl (T "S5ZeroFillTitle") 0 5 260 16 $FontSmallBold $script:ACCENT3
-$rbZeroFillPop = New-RB (T "S5ZeroPop") 265 3 80
-$rbZeroFillSilence = New-RB (T "S5ZeroSilence") 350 3 110
-$rbZeroFillPop.Checked = $true
-$pnlZeroFill.Controls.AddRange(@($lZeroFillLabel, $rbZeroFillPop, $rbZeroFillSilence))
-$card6.Controls.Add($pnlZeroFill)
-
-# --- Card Left 3: Date Format ---
-$card2 = New-CardXY $pMain $leftX $row4Y $cardW $cBottomH "S2Title" $null $false
-$rbEU  = New-RB (T "S2Opt2") 14 35 500
-$rbISO = New-RB (T "S2Opt1") 14 55 500
-$rbUS  = New-RB (T "S2Opt3") 14 75 500
-$rbEU.Checked = $true
-$card2.Controls.AddRange(@($rbEU,$rbISO,$rbUS))
-
-# --- Card Right 4: Actions ---
-$card7 = New-CardXY $pMain $rightX $row4Y $cardW $cBottomH "ActionsTitle" $null $false
-$cbMenuLang = New-Object System.Windows.Forms.ComboBox
-$cbMenuLang.Location      = [System.Drawing.Point]::new(14,35)
-$cbMenuLang.Size          = [System.Drawing.Size]::new(88,28)
-$cbMenuLang.DropDownStyle = 'DropDownList'
-$cbMenuLang.Font          = $FontSub
-$cbMenuLang.BackColor     = $script:CARD
-$cbMenuLang.ForeColor     = $script:TEXT
-$cbMenuLang.FlatStyle     = 'Flat'
-
-$btnMenuToggle = New-Object System.Windows.Forms.Button
-$btnMenuToggle.Text     = (T "ApplyLangBtn")
-$btnMenuToggle.Location = [System.Drawing.Point]::new(108,30)
-$btnMenuToggle.Size     = [System.Drawing.Size]::new(126,40)
-Style-Btn $btnMenuToggle $script:ACCENT3 $script:BG
-$btnMenuToggle.Font = $FontBtn
-
-$btnDefaultOpts = New-Object System.Windows.Forms.Button
-$btnDefaultOpts.Text     = (T "BtnDefaultOpts")
-$btnDefaultOpts.Location = [System.Drawing.Point]::new(244,30)
-$btnDefaultOpts.Size     = [System.Drawing.Size]::new(146,40)
-Style-Btn $btnDefaultOpts $script:MUTED $script:BG
-$btnDefaultOpts.Font = $FontBtn
-
-$lStatus = New-Lbl (T "StatusReady") 14 76 522 20 $FontSub $script:MUTED
-$lStatus.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-
-$btnApply = New-Object System.Windows.Forms.Button
-$btnApply.Text = (T "ApplyBtn")
-$btnApply.Location = [System.Drawing.Point]::new(402,30)
-$btnApply.Size     = [System.Drawing.Size]::new(134,40)
-Style-Btn $btnApply $script:ACCENT2 $script:BG
-$card7.Controls.AddRange(@($cbMenuLang,$btnMenuToggle,$btnDefaultOpts,$lStatus,$btnApply))
-
-# ============================================================
-#  LANGUAGE SWITCH (GUI only)
-# ============================================================
-function Apply-Lang([string]$lang) {
-    $script:CurrentLang = $lang
-    Style-LangBtn $btnEN ($lang -eq "EN")
-    Style-LangBtn $btnES ($lang -eq "ES")
-
-    $form.Text = T 'Title'
-    $lAppSub.Text     = T "HeaderSub"
-    $lLangLbl.Text    = T "LangLabel"
-    $lHeaderNote.Text = T "HeaderNote"
-
-    # Update card titles
-    $card1.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "S1Title" }
-    $card2.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "S2Title" }
-    $card3.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "S4Title" }
-    $card4.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "S3Title" }
-    $card5.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "S5Title" }
-    $card6.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "S4AudioTitle" }
-    $card7.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Font.Bold -and $_.Font.Size -eq $FontSectionTitle.Size } | ForEach-Object { $_.Text = T "ActionsTitle" }
-
-    $lVidLbl.Text = T "S1VidLbl"
-    $lAudLbl.Text = T "S1AudLbl"
-    $btnScan.Text = T "S1ScanBtn"
-
-    switch ($script:LastScanState) {
-        "scanning" {
-            $lScanStatus.ForeColor = $script:MUTED
-            $lScanStatus.Text = T "S1Scanning"
-        }
-        "found" {
-            $lScanStatus.ForeColor = $script:SUCCESS
-            $lScanStatus.Text = [string]::Format((T "S1Found"), $script:LastVideoCount, $script:LastAudioCount)
-        }
-        "no_devices" {
-            $lScanStatus.ForeColor = $script:ERROR_C
-            $lScanStatus.Text = T "S1NoDevices"
-        }
-        "scan_error" {
-            $lScanStatus.ForeColor = $script:ERROR_C
-            $lScanStatus.Text = [string]::Format((T "ErrStatus"), $script:LastScanError)
-        }
-        default { $lScanStatus.Text = "" }
-    }
-
-    $rbISO.Text   = T "S2Opt1"
-    $rbEU.Text    = T "S2Opt2"
-    $rbUS.Text    = T "S2Opt3"
-
-    $lS3Note.Text = T "S3Note"
-    $rbShOff.Text = T "S3No"
-    $rbShOnS.Text = T "S3Sharpen"
-    $rbShOnA.Text = T "S3AA"
-
-    $lS4Note.Text = T "S4Note"
-    $rbRec30.Text = T "S4Opt1"
-    $rbRec60.Text = T "S4Opt2"
-    $rbRec90.Text = T "S4Opt3"
-    $rbRec120.Text = T "S4Opt4"
-
-    $lScLabel.Text      = T "S5Shorcut"
-    $lIccLabel.Text     = T "S5IccTitle"
-    $lOsdLabel.Text     = T "S5OsdTitle"
-    $lBorderLabel.Text  = T "S5BorderTitle"
-    $lAutoCheckLabel.Text = T "S5AutoCheckTitle"
-    $lAudioModeLabel.Text = T "S5AudioModeTitle"
-    $lHoverVolumeLabel.Text = T "S5HoverVolumeTitle"
-    $lVideoFormatLabel.Text = T "S5VideoFormatTitle"
-    $lPeriodLabel.Text  = T "S5PeriodTitle"
-    $lBufferSizeLabel.Text = T "S5BufferTitle"
-    $lZeroFillLabel.Text = T "S5ZeroFillTitle"
-
-    $rbScNo.Text        = T "S5No"
-    $rbScYes.Text       = T "S5Yes"
-    $rbIccNo.Text       = T "S5No"
-    $rbIccYes.Text      = T "S5Yes"
-    $rbOsdNo.Text       = T "S5No"
-    $rbOsdYes.Text      = T "S5Yes"
-    $rbBorderNo.Text    = T "S5No"
-    $rbBorderOnly.Text  = T "S5BorderOnly"
-    $rbBorderBoth.Text  = T "S5BorderBoth"
-    $rbAutoCheckNo.Text = T "S5No"
-    $rbAutoCheckYes.Text = T "S5Yes"
-    $rbHoverVolumeNo.Text = T "S5No"
-    $rbHoverVolumeYes.Text = T "S5Yes"
-
-    # Refresh buffer size combo items (they are language-dependent)
-    $currentBufIndex = $cbBufferSize.SelectedIndex
-    $cbBufferSize.Items.Clear()
-    [void]$cbBufferSize.Items.AddRange(@( (T "S5BufOpt1"), (T "S5BufOpt2"), (T "S5BufOpt3"), (T "S5BufOpt4"), (T "S5BufOpt5"), (T "S5BufOpt6") ))
-    if ($currentBufIndex -ge 0 -and $currentBufIndex -lt $cbBufferSize.Items.Count) {
-        $cbBufferSize.SelectedIndex = $currentBufIndex
-    } else {
-        $cbBufferSize.SelectedIndex = 2
-    }
-
-    $rbZeroFillPop.Text = T "S5ZeroPop"
-    $rbZeroFillSilence.Text = T "S5ZeroSilence"
-
-    switch ($script:LastStatusState) {
-        "ready"           { $lStatus.ForeColor = $script:MUTED;   $lStatus.Text = T "StatusReady" }
-        "menu_lang_set"   { $lStatus.ForeColor = $script:SUCCESS; $lStatus.Text = [string]::Format((T "MenuToLanguage"), $script:LastMenuLangSet) }
-        "defaults_loaded" { $lStatus.ForeColor = $script:ACCENT3; $lStatus.Text = T "StatusDefaultsLoaded" }
-        "done"            { $lStatus.ForeColor = $script:SUCCESS; $lStatus.Text = T "DoneStatus" }
-        "err_select"      { $lStatus.ForeColor = $script:ERROR_C; $lStatus.Text = T "ErrSelect" }
-        "custom_error"    { $lStatus.ForeColor = $script:ERROR_C; $lStatus.Text = [string]::Format((T "ErrStatus"), $script:LastErrorText) }
-        default           { $lStatus.ForeColor = $script:MUTED;   $lStatus.Text = T "StatusReady" }
-    }
-
-    $btnApply.Text       = T "ApplyBtn"
-    $btnMenuToggle.Text  = T "ApplyLangBtn"
-    $btnDefaultOpts.Text = T "BtnDefaultOpts"
-
-    $ffText, $ffColor = Get-FfplayStatus
-    $lExeFFplay.Text = $ffText
-    $lExeFFplay.ForeColor = $ffColor
-
-    $menuText, $menuColor = Get-MenuStatus
-    $lExeMenuConf.Text = $menuText
-    $lExeMenuConf.ForeColor = $menuColor
-
-    $form.Refresh()
+    $urlContent = @"
+[InternetShortcut]
+URL=file:///$($workingDir.Replace('\','/'))/mpv.exe
+IconIndex=0
+IconFile=$iconPath
+"@
+    $urlPath = [System.IO.Path]::ChangeExtension($destPath, '.url')
+    [System.IO.File]::WriteAllText($urlPath, $urlContent, [System.Text.Encoding]::UTF8)
 }
 
 # ============================================================
 #  EVENTS
 # ============================================================
-$btnEN.Add_Click({
-    Apply-Lang "EN"
-    Save-GUILanguage "EN"
+$btnMin.Add_Click({ $window.WindowState = 'Minimized' })
+$btnX.Add_Click({ $window.Close() })
+$titleBar.Add_MouseLeftButtonDown({ try { $window.DragMove() } catch {} })
+$window.Add_Closing({ $script:Closing = $true })
+
+$btnLang.Add_Click({
+    $avail = @(Get-AvailableLanguages)
+    if ($avail.Count -eq 0) { return }
+    $idx = -1
+    for ($i = 0; $i -lt $avail.Count; $i++) { if ($avail[$i] -ieq $script:CurrentLang) { $idx = $i; break } }
+    $next = $avail[($idx + 1) % $avail.Count]
+    if (-not (Set-CurrentLanguage -Lang $next)) {
+        Set-Status 'ErrStatus' $script:ERROR_C @((TK 'ErrLangSave'))
+        return
+    }
+    $script:CurrentLang = $next
+    Load-LangDict $next
+    Apply-Lang
 })
-$btnES.Add_Click({
-    Apply-Lang "ES"
-    Save-GUILanguage "ES"
+
+$btnMenuToggle.Add_Click({
+    if ($cbMenuLang.SelectedIndex -lt 0) { return }
+    $targetLang = ("" + $cbMenuLang.SelectedItem).Trim().ToLower()
+    if ($targetLang -eq "") { return }
+    if (-not (Set-CurrentLanguage -Lang $targetLang)) {
+        Set-Status 'ErrStatus' $script:ERROR_C @((TK 'ErrLangSave'))
+        return
+    }
+    $script:CurrentLang = $targetLang
+    Load-LangDict $targetLang
+    Set-Status 'MenuToLanguage' $script:SUCCESS @($targetLang.ToUpper())
+    Apply-Lang
 })
 
 # ============================================================
 #  SCAN DEVICES
 # ============================================================
 $btnScan.Add_Click({
-    if ($script:LastScanState -eq "scanning") { return }
-    $btnScan.Enabled  = $false
-    $btnApply.Enabled = $false
-    $script:LastScanState = "scanning"
-    $lScanStatus.ForeColor = $script:MUTED
-    $lScanStatus.Text = (T "S1Scanning")
-    $form.Refresh()
+    if ($script:ScanKey -eq 'S1Scanning') { return }
+    $btnScan.IsEnabled  = $false
+    $btnApply.IsEnabled = $false
+    Set-ScanStatus 'S1Scanning' $script:MUTED
+    Pump-Ui
 
     $proc = $null
 
     try {
         $ffplayLocal = Join-Path $script:RootDir "ffplay.exe"
         if (-not (Test-Path $ffplayLocal)) {
-            throw "ffplay.exe not found in root directory ($script:RootDir)"
+            throw (New-KeyedException 'ErrFfplayNotFoundRoot' @($script:RootDir))
         }
         $ffplayCmd = $ffplayLocal
 
@@ -991,12 +1159,8 @@ $btnScan.Add_Click({
         $psi.CreateNoWindow = $true
         $psi.RedirectStandardError = $true
         $psi.RedirectStandardOutput = $true
-
-        $enc = New-Object System.Text.UTF8Encoding($false)
-        try {
-            $psi.StandardOutputEncoding = $enc
-            $psi.StandardErrorEncoding  = $enc
-        } catch {}
+        $psi.StandardOutputEncoding = $script:Utf8NoBom
+        $psi.StandardErrorEncoding  = $script:Utf8NoBom
 
         $proc = New-Object System.Diagnostics.Process
         $proc.StartInfo = $psi
@@ -1008,10 +1172,10 @@ $btnScan.Add_Click({
 
         while (-not ($proc.HasExited -and $stdoutTask.IsCompleted -and $stderrTask.IsCompleted)) {
             if ($scanClock.Elapsed.TotalSeconds -ge 30) {
-                throw "Device scan timed out after 30 seconds. Close other capture apps and retry."
+                throw (New-KeyedException 'ErrScanTimeout' @())
             }
-            [System.Windows.Forms.Application]::DoEvents()
-            if ($form.IsDisposed) { return }
+            Pump-Ui
+            if ($script:Closing) { return }
             Start-Sleep -Milliseconds 25
         }
 
@@ -1039,8 +1203,8 @@ $btnScan.Add_Click({
             }
         }
 
-        $vD = $vD | Select-Object -Unique
-        $aD = $aD | Select-Object -Unique
+        $vD = @($vD | Select-Object -Unique)
+        $aD = @($aD | Select-Object -Unique)
 
         $cbVideo.Items.Clear()
         $cbAudio.Items.Clear()
@@ -1051,182 +1215,116 @@ $btnScan.Add_Click({
         if ($cbAudio.Items.Count -gt 0) { $cbAudio.SelectedIndex = 0 }
 
         if ($vD.Count -eq 0 -and $aD.Count -eq 0) {
-            $script:LastVideoCount = 0; $script:LastAudioCount = 0
-            $script:LastScanState = "no_devices"
-            $lScanStatus.ForeColor = $script:ERROR_C
-            $lScanStatus.Text = (T "S1NoDevices")
+            Set-ScanStatus 'S1NoDevices' $script:ERROR_C
         } else {
-            $script:LastVideoCount = $vD.Count; $script:LastAudioCount = $aD.Count
-            $script:LastScanState = "found"
-            $lScanStatus.ForeColor = $script:SUCCESS
-            $lScanStatus.Text = [string]::Format((T "S1Found"), $vD.Count, $aD.Count)
+            Set-ScanStatus 'S1Found' $script:SUCCESS @($vD.Count, $aD.Count)
         }
     }
     catch {
-        $script:LastScanState = "scan_error"
-        $script:LastScanError = $_.Exception.Message
-        $script:LastVideoCount = $null; $script:LastAudioCount = $null
-        $lScanStatus.ForeColor = $script:ERROR_C
-        $lScanStatus.Text = [string]::Format((T "ErrStatus"), $script:LastScanError)
+        Set-ScanStatus 'ErrStatus' $script:ERROR_C @((Get-ExceptionArg $_.Exception))
     }
     finally {
         if ($null -ne $proc) {
             try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
             try { $proc.Dispose() } catch {}
         }
-        if (-not $form.IsDisposed) {
-            $btnScan.Enabled  = $true
-            $btnApply.Enabled = $true
+        if (-not $script:Closing) {
+            $btnScan.IsEnabled  = $true
+            $btnApply.IsEnabled = $true
         }
     }
-})
-
-# ============================================================
-#  MENU LANGUAGE BUTTON
-# ============================================================
-$btnMenuToggle.Add_Click({
-    if ($cbMenuLang.SelectedIndex -lt 0) { return }
-    $targetLang = ("" + $cbMenuLang.SelectedItem).Trim().ToLower()
-    if ($targetLang -eq "") { return }
-
-    try {
-        Set-MenuLanguage $targetLang
-        $script:LastStatusState = "menu_lang_set"
-        $script:LastMenuLangSet = $targetLang.ToUpper()
-        $lStatus.ForeColor = $script:SUCCESS
-        $lStatus.Text = [string]::Format((T "MenuToLanguage"), $script:LastMenuLangSet)
-    } catch {
-        $script:LastStatusState = "custom_error"
-        $script:LastErrorText = $_.Exception.Message
-        $lStatus.ForeColor = $script:ERROR_C
-        $lStatus.Text = [string]::Format((T "ErrStatus"), $_.Exception.Message)
-    }
-
-    $form.Refresh()
 })
 
 # ============================================================
 #  DEFAULT OPTIONS BUTTON
 # ============================================================
 $btnDefaultOpts.Add_Click({
-    # Restore all options to their optimal defaults
-    $rbAudioModeWasapi.Checked = $true
-    $rbScYes.Checked = $true
-    $rbIccNo.Checked = $true
-    $rbOsdNo.Checked = $true
-    $rbBorderNo.Checked = $true
-    $rbAutoCheckNo.Checked = $true
-    $rbHoverVolumeNo.Checked = $true
-    $cbVideoFormat.SelectedIndex = 0 # auto
+    $rbAudioModeWasapi.IsChecked = $true
+    $rbScYes.IsChecked = $true
+    $rbIccNo.IsChecked = $true
+    $rbOsdNo.IsChecked = $true
+    $rbBorderNo.IsChecked = $true
+    $rbAutoCheckNo.IsChecked = $true
+    $rbHoverVolumeNo.IsChecked = $true
+    $cbVideoFormat.SelectedIndex = 0
 
-    # Optimal WASAPI settings
-    $rbPeriodMin.Checked = $true
-    $cbBufferSize.SelectedIndex = 2   # 25 ms
-    $rbZeroFillPop.Checked = $true    # Pop
+    $rbPeriodMin.IsChecked = $true
+    $cbBufferSize.SelectedIndex = 2
+    $rbZeroFillPop.IsChecked = $true
 
-    # Other options
-    $rbRec30.Checked = $true
-    $rbEU.Checked = $true
-    $rbShOff.Checked = $true # Default is now NO
+    $rbRec30.IsChecked = $true
+    $rbEU.IsChecked = $true
+    $rbShOff.IsChecked = $true
 
-    $script:LastStatusState = "defaults_loaded"
-    $lStatus.ForeColor = $script:ACCENT3
-    $lStatus.Text = T "StatusDefaultsLoaded"
-    $form.Refresh()
+    Set-Status 'StatusDefaultsLoaded' $script:ACCENT3
 })
 
 # ============================================================
-#  APPLY BUTTON
+#  APPLY BUTTON (Optimized I/O: reads and writes .bat once)
 # ============================================================
 $btnApply.Add_Click({
     if ($cbVideo.SelectedIndex -lt 0 -or $cbAudio.SelectedIndex -lt 0) {
-        $script:LastStatusState = "err_select"
-        $lStatus.ForeColor = $script:ERROR_C
-        $lStatus.Text = (T "ErrSelect")
+        Set-Status 'ErrSelect' $script:ERROR_C
         return
     }
 
     $vDev  = $cbVideo.SelectedItem
     $aDev  = $cbAudio.SelectedItem
-    $psFmt = if ($rbISO.Checked) { "yyyy-MM-dd" } elseif ($rbUS.Checked) { "MM-dd-yyyy" } else { "dd-MM-yyyy" }
+    $psFmt = if ($rbISO.IsChecked) { "yyyy-MM-dd" } elseif ($rbUS.IsChecked) { "MM-dd-yyyy" } else { "dd-MM-yyyy" }
     $tpl   = if ($psFmt -eq "yyyy-MM-dd") { "MSC_%tY-%tm-%td_%tH%tM%tS" } elseif ($psFmt -eq "MM-dd-yyyy") { "MSC_%tm-%td-%tY_%tH%tM%tS" } else { "MSC_%td-%tm-%tY_%tH%tM%tS" }
     
     $shMode = "no"
-    if ($rbShOnS.Checked) { $shMode = "sharpen" }
-    elseif ($rbShOnA.Checked) { $shMode = "aa" }
+    if ($rbShOnS.IsChecked) { $shMode = "sharpen" }
+    elseif ($rbShOnA.IsChecked) { $shMode = "aa" }
 
     $shInit = "none"
     if ($shMode -eq "sharpen") { $shInit = "SH_SPN_1" }
     elseif ($shMode -eq "aa") { $shInit = "SH_AA_1" }
 
-    # Get record seconds from radio buttons
-    $recSec = if ($rbRec30.Checked) { 30 } elseif ($rbRec60.Checked) { 60 } elseif ($rbRec90.Checked) { 90 } else { 120 }
+    $recSec = if ($rbRec30.IsChecked) { 30 } elseif ($rbRec60.IsChecked) { 60 } elseif ($rbRec90.IsChecked) { 90 } else { 120 }
     $recLua = $recSec.ToString("0.0", [System.Globalization.CultureInfo]::InvariantCulture)
 
     $root    = $script:RootDir
     $batPath = Join-Path $root "data\MPV-SW-Capture.bat"
-    # All text files are written as UTF-8 without BOM (matches Video_MSCGUI behavior).
-    $utf8    = New-Object System.Text.UTF8Encoding $false
-
-    # Update a text file by replacing every regex in the map.
-    function Update-File([string]$path, [hashtable]$map, [System.Text.Encoding]$enc) {
-        if (-not (Test-Path $path)) { return }
-        $c = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
-        foreach ($k in $map.Keys) { $c = $c -replace $k, $map[$k] }
-        [System.IO.File]::WriteAllText($path, $c, $enc)
-    }
-
-    # Create a .lnk shortcut; if COM fails, fall back to a .url shortcut.
-    function Ensure-Shortcut([string]$destPath, [string]$targetExe, [string]$workingDir, [string]$iconPath) {
-        try {
-            [ShortcutCreator]::CreateShortcut($destPath, $targetExe, $workingDir, $iconPath, 0)
-            return
-        } catch {}
-        $urlContent = @"
-[InternetShortcut]
-URL=file:///$($workingDir.Replace('\','/'))/mpv.exe
-IconIndex=0
-IconFile=$iconPath
-"@
-        $urlPath = [System.IO.Path]::ChangeExtension($destPath, '.url')
-        [System.IO.File]::WriteAllText($urlPath, $urlContent, [System.Text.Encoding]::UTF8)
-    }
+    $batContent = ""
+    $script:ApplyWritten.Clear()
+    $script:ApplySkipped.Clear()
+    $script:ApplyUrlFallbacks.Clear()
 
     try {
-        # --- Device names in .bat and usb3.lua ---
-        Update-File $batPath @{
-            '(SET "video_device=)[^"]*"' = ('${1}' + $vDev + '"')
-            '(SET "audio_device=)[^"]*"' = ('${1}' + $aDev + '"')
-        } $utf8
+        # Read the batch file once
+        if (Test-Path $batPath) {
+            $batContent = [System.IO.File]::ReadAllText($batPath, [System.Text.Encoding]::UTF8)
+        }
+
+        # --- 1. Devices in .bat and usb3.lua ---
+        if ($batContent) {
+            $batContent = $batContent -replace '(SET "video_device=)[^"]*"', ('${1}' + $vDev + '"')
+            $batContent = $batContent -replace '(SET "audio_device=)[^"]*"', ('${1}' + $aDev + '"')
+        }
 
         Update-File (Join-Path $root "scripts\usb3.lua") @{
             '(data\.video_device\s*=\s*")[^"]*"' = ('${1}' + $vDev + '"')
             '(data\.audio_device\s*=\s*")[^"]*"' = ('${1}' + $aDev + '"')
-        } $utf8
+        }
 
-        # --- mpv.conf (screenshot template, shader, ICC, OSD) ---
+        # --- 2. mpv.conf (screenshot template, shader, ICC, OSD) ---
         $cf = Join-Path $root "mpv.conf"
         if (Test-Path $cf) {
             $c = [System.IO.File]::ReadAllText($cf, [System.Text.Encoding]::UTF8)
             $c = $c -replace 'screenshot-template=.*', ('screenshot-template="' + $tpl + '"')
 
-            # Shader logic
             if ($shMode -ne "no") {
                 $shaderPath = if ($shMode -eq "sharpen") { "~~/shaders/sharpen/sharpen_lite_msc.glsl" } else { "~~/shaders/aa/aa_lite_msc.glsl" }
-                
-                # Remove existing shader and deband lines
                 $c = $c -replace '(?m)^#?\s*deband=.*(?:\r?\n|$)', ''
                 $c = $c -replace '(?m)^#?\s*glsl-shader=.*(?:\r?\n|$)', ''
-                
                 $shaderLines = "glsl-shader=`"$shaderPath`"`r`ndeband=no`r`n"
-                
                 if ($c -match '(?m)(# ===========================\r?\n# LAUNCH SHADER.*?\r?\n# ===========================\r?\n)') {
                     $c = $c -replace '(?m)(# ===========================\r?\n# LAUNCH SHADER.*?\r?\n# ===========================\r?\n)', "`$1$shaderLines"
                 } else {
                     $c = $c.TrimEnd() + "`r`n# ===========================`r`n# LAUNCH SHADER (You will start with this when launch MPV)`r`n# ===========================`r`n$shaderLines"
                 }
             } else {
-                # NO: Comment out shader and enable deband
                 $c = $c -replace '(?m)^\s*#?\s*deband=.*(?:\r?\n|$)', "# deband=yes`r`n"
                 $c = $c -replace '(?m)^\s*#?\s*glsl-shader=.*(?:\r?\n|$)', "# glsl-shader=`"~~/shaders/sharpen/sharpen_lite_msc.glsl`"`r`n"
             }
@@ -1234,29 +1332,30 @@ IconFile=$iconPath
             $c = $c -replace '(\r?\n){3,}', "`r`n`r`n"
             $c = $c.TrimEnd() + "`r`n"
 
-            $iccVal = if ($rbIccYes.Checked) { "yes" } else { "no" }
+            $iccVal = if ($rbIccYes.IsChecked) { "yes" } else { "no" }
             if ($c -match 'icc-profile-auto=') {
                 $c = $c -replace 'icc-profile-auto=\S+', ('icc-profile-auto=' + $iccVal)
             } else {
                 $c = $c.TrimEnd() + "`r`nicc-profile-auto=$iccVal`r`n"
             }
-            $osdVal = if ($rbOsdYes.Checked) { "0" } else { "1000" }
+            $osdVal = if ($rbOsdYes.IsChecked) { "0" } else { "1000" }
             if ($c -match 'osd-duration=') {
                 $c = $c -replace 'osd-duration=\d+', ('osd-duration=' + $osdVal)
             } else {
                 $c = $c.TrimEnd() + "`r`nosd-duration=$osdVal`r`n"
             }
-            [System.IO.File]::WriteAllText($cf, $c, $utf8)
+            [System.IO.File]::WriteAllText($cf, $c, $script:Utf8NoBom)
+            [void]$script:ApplyWritten.Add('mpv.conf')
+        } else {
+            [void]$script:ApplySkipped.Add('mpv.conf')
         }
 
-        # --- Border / title bar in .bat ---
-        if (Test-Path $batPath) {
-            $batContent = [System.IO.File]::ReadAllText($batPath, [System.Text.Encoding]::UTF8)
-
-            if ($rbBorderNo.Checked) {
+        # --- 3. Border / Title bar in .bat ---
+        if ($batContent) {
+            if ($rbBorderNo.IsChecked) {
                 $borderArg = "--no-border"
                 $titleArg  = ""
-            } elseif ($rbBorderOnly.Checked) {
+            } elseif ($rbBorderOnly.IsChecked) {
                 $borderArg = "--border"
                 $titleArg  = "--title-bar=no"
             } else {
@@ -1275,34 +1374,31 @@ IconFile=$iconPath
             $replacement = '${1}' + $borderArg + ' ' + $titleArg + ' '
             $batContent = $batContent -replace $pattern, $replacement
             $batContent = $batContent -replace '  +', ' '
-
-            [System.IO.File]::WriteAllText($batPath, $batContent, $utf8)
         }
 
-        # --- Auto-check for updates in .bat ---
-        $autoCheckVal = if ($rbAutoCheckYes.Checked) { "1" } else { "0" }
-        if (Test-Path $batPath) {
-            $batContent = [System.IO.File]::ReadAllText($batPath, [System.Text.Encoding]::UTF8)
+        # --- 4. Auto-check for updates in .bat ---
+        if ($batContent) {
+            $autoCheckVal = if ($rbAutoCheckYes.IsChecked) { "1" } else { "0" }
             if ($batContent -match '(--script-opts=msc_check_version_auto=\d)') {
                 $batContent = $batContent -replace '--script-opts=msc_check_version_auto=\d', ('--script-opts=msc_check_version_auto=' + $autoCheckVal)
             } else {
                 $batContent = $batContent -replace '(start "" /b "%prog1_path%.*?)(\s*$|(?= --))', ('$1 --script-opts=msc_check_version_auto=' + $autoCheckVal)
             }
-            [System.IO.File]::WriteAllText($batPath, $batContent, $utf8)
         }
 
-        # --- Date format in autocompress.lua ---
+        # --- 5. Date format in autocompress.lua ---
         $luaDateFmt = if ($psFmt -eq "yyyy-MM-dd") { "%Y-%m-%d_%H%M%S" } elseif ($psFmt -eq "MM-dd-yyyy") { "%m-%d-%Y_%H%M%S" } else { "%d-%m-%Y_%H%M%S" }
         Update-File (Join-Path $root "scripts\autocompress.lua") @{
             'os\.date\("%[^"]+"\)' = ('os.date("' + $luaDateFmt + '")')
-        } $utf8
+        }
 
-        # --- shader_init.lua ---
+        # --- 6. shader_init.lua ---
         $shaderInitPath = Join-Path $root "scripts\shader_init.lua"
         if (Test-Path $shaderInitPath) {
             $content = [System.IO.File]::ReadAllText($shaderInitPath, [System.Text.Encoding]::UTF8)
             $content = $content -replace 'mp\.set_property\("user-data/active_shader",\s*"[^"]*"\)', ('mp.set_property("user-data/active_shader", "' + $shInit + '")')
-            [System.IO.File]::WriteAllText($shaderInitPath, $content, $utf8)
+            [System.IO.File]::WriteAllText($shaderInitPath, $content, $script:Utf8NoBom)
+            [void]$script:ApplyWritten.Add('scripts\shader_init.lua')
         } else {
             $shaderInitContent = @"
 -- shader_init.lua - Initialization of shader and OSD control
@@ -1330,35 +1426,36 @@ local function toggle_osd()
 end
 mp.register_script_message("toggle-osd", toggle_osd)
 "@
-            [System.IO.File]::WriteAllText($shaderInitPath, $shaderInitContent, $utf8)
+            [System.IO.File]::WriteAllText($shaderInitPath, $shaderInitContent, $script:Utf8NoBom)
+            [void]$script:ApplyWritten.Add('scripts\shader_init.lua')
         }
 
+        # --- 7. menu.conf and record.lua ---
         Update-File (Join-Path $root "menu.conf") @{
             'Limit=\d+ Sec' = ('Limit=' + $recSec + ' Sec')
-        } $utf8
-
+        }
         Update-File (Join-Path $root "scripts\record.lua") @{
             '(data\.max_record_time\s*=\s*)\d+(?:\.\d+)?' = ('${1}' + $recLua)
-        } $utf8
+        }
 
-        # --- Audio mode / hover volume (PS 5.1 compatible) ---
-        $audioModeValue = if ($rbAudioModeFfplay.Checked) { "ffplay" } else { "plugin" }
+        # --- 8. Audio mode / hover volume ---
+        $audioModeValue = if ($rbAudioModeFfplay.IsChecked) { "ffplay" } else { "plugin" }
         Set-AudioModeSetting $audioModeValue
+        [void]$script:ApplyWritten.Add('data\menu\audio_mode.txt')
 
-        $hoverValue = if ($rbHoverVolumeYes.Checked) { "yes" } else { "no" }
+        $hoverValue = if ($rbHoverVolumeYes.IsChecked) { "yes" } else { "no" }
         Set-HoverVolumeSetting $hoverValue
+        [void]$script:ApplyWritten.Add('data\menu\hover_volume.txt')
 
-        # --- WASAPI period / buffer / zero-fill in .bat ---
-        $periodValue = if     ($rbPeriodMin.Checked)  { "minimum" } `
-                  elseif ($rbPeriodFund.Checked) { "fundamental" } `
-                  elseif ($rbPeriodDef.Checked)  { "default" } `
-                  else                           { "maximum" }
+        # --- 9. WASAPI period / buffer / zero-fill in .bat ---
+        if ($batContent) {
+            $periodValue = if     ($rbPeriodMin.IsChecked)  { "minimum" } `
+                      elseif ($rbPeriodFund.IsChecked) { "fundamental" } `
+                      elseif ($rbPeriodDef.IsChecked)  { "default" } `
+                      else                           { "maximum" }
 
-        $bufferValue   = $cbBufferSize.SelectedItem.ToString() -replace ' ms.*', ''
-        $zeroFillValue = if ($rbZeroFillSilence.Checked) { "1" } else { "0" }
-
-        if (Test-Path $batPath) {
-            $batContent = [System.IO.File]::ReadAllText($batPath, [System.Text.Encoding]::UTF8)
+            $bufferValue   = [string]$cbBufferSize.SelectedItem.Tag
+            $zeroFillValue = if ($rbZeroFillSilence.IsChecked) { "1" } else { "0" }
 
             if ($batContent -match 'set "MSC_AUDIO_PERIOD=[^"]*"') {
                 $batContent = $batContent -replace 'set "MSC_AUDIO_PERIOD=[^"]*"', ('set "MSC_AUDIO_PERIOD=' + $periodValue + '"')
@@ -1385,21 +1482,16 @@ mp.register_script_message("toggle-osd", toggle_osd)
                               'set "MSC_AUDIO_ZERO_FILL=' + $zeroFillValue + '"'
                 $batContent = $batContent -replace '(?i)(set "MSC_AUDIO_BUFFER_MS=[^"]*")', ('$1' + "`r`n" + $insertZero)
             }
-
-            [System.IO.File]::WriteAllText($batPath, $batContent, $utf8)
         }
 
-        # --- Input Video Format: line-based edit ---
-        $selectedFormat = $cbVideoFormat.SelectedItem.ToString()
-        if (Test-Path $batPath) {
-            # Read as LINES so we only touch the mpv start line
-            $batLines = [System.IO.File]::ReadAllLines($batPath, [System.Text.Encoding]::UTF8)
-
-            # Locate the mpv start line
+        # --- 10. Input Video Format: line-based edit ---
+        if ($batContent) {
+            $selectedFormat = [string]$cbVideoFormat.SelectedItem.Tag
+            $batLines = $batContent -split "`r?`n"
             $mpvLineIdx = -1
+
             for ($i = 0; $i -lt $batLines.Count; $i++) {
-                if ($batLines[$i] -like '*start "" /b "%prog1_path%"*' -and
-                    $batLines[$i] -like '*--profile=low-latency*') {
+                if ($batLines[$i] -like '*start "" /b "%prog1_path%"*' -and $batLines[$i] -like '*--profile=low-latency*') {
                     $mpvLineIdx = $i
                     break
                 }
@@ -1407,11 +1499,9 @@ mp.register_script_message("toggle-osd", toggle_osd)
 
             if ($mpvLineIdx -ge 0) {
                 $line = $batLines[$mpvLineIdx]
-
                 $optMatch = [regex]::Match($line, '(?i)--demuxer-lavf-o(?:ptions)?=(?:"([^"]*)"|([^\s]+))')
 
                 if ($optMatch.Success) {
-                    # Preserve existing non-format options
                     $optValue = if ($optMatch.Groups[1].Success) { $optMatch.Groups[1].Value } else { $optMatch.Groups[2].Value }
 
                     $parts = @()
@@ -1430,7 +1520,6 @@ mp.register_script_message("toggle-osd", toggle_osd)
                     $newOptsStr = ($parts | Where-Object { $_ -ne "" }) -join ','
 
                     if ($newOptsStr -eq "") {
-                        # 'auto' with no other options: remove the parameter entirely
                         $before = $line.Substring(0, $optMatch.Index)
                         $after  = $line.Substring($optMatch.Index + $optMatch.Length)
                         if ($before.EndsWith(' ') -and $after.StartsWith(' ')) {
@@ -1438,17 +1527,15 @@ mp.register_script_message("toggle-osd", toggle_osd)
                         }
                         $line = $before + $after
                     } else {
-                        # Replace in place
                         $newOpt = "--demuxer-lavf-o=`"$newOptsStr`""
                         $line = $line.Substring(0, $optMatch.Index) + $newOpt + $line.Substring($optMatch.Index + $optMatch.Length)
                     }
                 } else {
-                    # Parameter missing: insert right after the mpv anchor
                     if ($selectedFormat -ne 'auto') {
-                        if ($selectedFormat -eq 'mjpeg' -or $selectedFormat -eq 'h264') {
-                            $newOpt = "--demuxer-lavf-o=`"vcodec=$selectedFormat`""
+                        $newOpt = if ($selectedFormat -eq 'mjpeg' -or $selectedFormat -eq 'h264') {
+                            "--demuxer-lavf-o=`"vcodec=$selectedFormat`""
                         } else {
-                            $newOpt = "--demuxer-lavf-o=`"pixel_format=$selectedFormat`""
+                            "--demuxer-lavf-o=`"pixel_format=$selectedFormat`""
                         }
 
                         $anchorMatch = [regex]::Match($line, '(?i)start "" /b "%prog1_path%"')
@@ -1460,12 +1547,20 @@ mp.register_script_message("toggle-osd", toggle_osd)
                 }
 
                 $batLines[$mpvLineIdx] = $line
-                [System.IO.File]::WriteAllLines($batPath, $batLines, [System.Text.UTF8Encoding]::new($false))
+                $batContent = $batLines -join "`r`n"
             }
         }
 
-        # --- Shortcuts ---
-        if ($rbScYes.Checked) {
+        # --- 11. Write .bat back to disk once ---
+        if ($batContent) {
+            [System.IO.File]::WriteAllText($batPath, $batContent, $script:Utf8NoBom)
+            [void]$script:ApplyWritten.Add('data\MPV-SW-Capture.bat')
+        } else {
+            [void]$script:ApplySkipped.Add('data\MPV-SW-Capture.bat')
+        }
+
+        # --- 12. Create Shortcuts ---
+        if ($rbScYes.IsChecked) {
             $targetExe     = Join-Path $root "mpv.exe"
             $icoPath       = Join-Path $root "data\icon\msc-shortcut.ico"
             $desktopFolder = [Environment]::GetFolderPath("Desktop")
@@ -1474,55 +1569,55 @@ mp.register_script_message("toggle-osd", toggle_osd)
             Ensure-Shortcut (Join-Path $root "MPV-SW-Capture.lnk")          $targetExe $root $icoPath
         }
 
-        $script:LastStatusState = "done"
-        $lStatus.ForeColor = $script:SUCCESS
-        $lStatus.Text = (T "DoneStatus")
+        $warnLines = New-Object System.Collections.Generic.List[string]
+        foreach ($f in $script:ApplySkipped)      { [void]$warnLines.Add((Format-TKey 'WarnFileMissing' @($f))) }
+        foreach ($f in $script:ApplyUrlFallbacks) { [void]$warnLines.Add((Format-TKey 'WarnShortcutUrl' @($f))) }
 
-        [System.Windows.Forms.MessageBox]::Show(
-            (T "DoneMsg"), (T "DoneTitle"),
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Information
-        )
+        if ($warnLines.Count -gt 0) {
+            Set-Status 'DoneWarnStatus' $script:ACCENT3 @($warnLines.Count)
+            Show-Msg (Format-TKey 'DoneWarnMsg' @(($warnLines -join "`r`n"))) (T 'DoneWarnTitle') 'OK' 'Warning' | Out-Null
+        } else {
+            Set-Status 'DoneStatus' $script:SUCCESS
+            Show-Msg (T 'DoneMsg') (T 'DoneTitle') 'OK' 'Information' | Out-Null
+        }
     }
     catch {
-        $script:LastStatusState = "custom_error"
-        $script:LastErrorText   = $_.Exception.Message
-        $lStatus.ForeColor = $script:ERROR_C
-        $lStatus.Text = [string]::Format((T "ErrStatus"), $script:LastErrorText)
+        $errArg = Get-ExceptionArg $_.Exception
+        Set-Status 'ErrStatus' $script:ERROR_C @($errArg)
+        # Files are written one by one: tell the user what was already changed before the error
+        if ($script:ApplyWritten.Count -gt 0) {
+            $doneList = ($script:ApplyWritten | ForEach-Object { '- ' + $_ }) -join "`r`n"
+            Show-Msg (Format-TKey 'ErrApplyPartialMsg' @((Format-TKey 'ErrStatus' @($errArg)), $doneList)) (T 'MsgErrorTitle') 'OK' 'Error' | Out-Null
+        }
     }
 })
 
 # ============================================================
 #  INIT
 # ============================================================
-# Populate the menu-language ComboBox from language_list.dat
-$menuLangs = Get-AvailableMenuLanguages
-$cbMenuLang.Items.Clear()
-foreach ($l in $menuLangs) { [void]$cbMenuLang.Items.Add($l.ToUpper()) }
-Select-MenuLanguageCombo (Get-MenuLanguage)
+Fill-BufferCombo
+Fill-VideoFormatCombo
+Fill-LangCombo
 
-# Load current audio mode setting (default: WASAPI / "plugin")
 if ((Get-AudioModeSetting) -eq "ffplay") {
-    $rbAudioModeFfplay.Checked = $true
+    $rbAudioModeFfplay.IsChecked = $true
 } else {
-    $rbAudioModeWasapi.Checked = $true
+    $rbAudioModeWasapi.IsChecked = $true
 }
 
-# Load current hover volume setting (default: No)
 if ((Get-HoverVolumeSetting) -eq "yes") {
-    $rbHoverVolumeYes.Checked = $true
+    $rbHoverVolumeYes.IsChecked = $true
 } else {
-    $rbHoverVolumeNo.Checked = $true
+    $rbHoverVolumeNo.IsChecked = $true
 }
 
-# Load WASAPI period, buffer size, zero-fill and input format from .bat
+$script:InitReadFailed = New-Object System.Collections.Generic.List[string]
 $periodMode = "minimum"
 $batPath = Join-Path $script:RootDir "data\MPV-SW-Capture.bat"
 if (Test-Path $batPath) {
     try {
         $batContent = [System.IO.File]::ReadAllText($batPath, [System.Text.Encoding]::UTF8)
 
-        # Period mode
         if ($batContent -match 'set "MSC_AUDIO_PERIOD=([^"]*)"') {
             $candidate = $matches[1].Trim().ToLower()
             if ($candidate -in @("minimum","fundamental","default","maximum")) {
@@ -1530,7 +1625,6 @@ if (Test-Path $batPath) {
             }
         }
 
-        # Buffer size (12, 20, 25, 30, 50, 100)
         if ($batContent -match 'set "MSC_AUDIO_BUFFER_MS=([^"]*)"') {
             $bufVal = $matches[1].Trim()
             switch ($bufVal) {
@@ -1544,51 +1638,65 @@ if (Test-Path $batPath) {
             }
         }
 
-        # Zero fill (default Pop = 0)
         if ($batContent -match 'set "MSC_AUDIO_ZERO_FILL=([^"]*)"') {
-            if ($matches[1].Trim() -eq "1") { $rbZeroFillSilence.Checked = $true }
-            else { $rbZeroFillPop.Checked = $true }
+            if ($matches[1].Trim() -eq "1") { $rbZeroFillSilence.IsChecked = $true }
+            else { $rbZeroFillPop.IsChecked = $true }
         } else {
-            $rbZeroFillPop.Checked = $true
+            $rbZeroFillPop.IsChecked = $true
         }
 
-        # Input Video Format (vcodec or pixel_format)
         $formatVal = "auto"
         if ($batContent -match '(?i)--demuxer-lavf-o(?:ptions)?=(?:"([^"]*)"|([^\s]+))') {
             $optsStr = if ($matches[1]) { $matches[1] } else { $matches[2] }
             if ($optsStr -match '(?i)(?:^|,)\s*vcodec\s*=\s*([^,]+)') { $formatVal = $matches[1].Trim() }
             elseif ($optsStr -match '(?i)(?:^|,)\s*pixel_format\s*=\s*([^,]+)') { $formatVal = $matches[1].Trim() }
         }
-        if ($cbVideoFormat.Items.Contains($formatVal)) { $cbVideoFormat.SelectedItem = $formatVal }
-        else { $cbVideoFormat.SelectedIndex = 0 }
+        $fmtIdx = -1
+        for ($i = 0; $i -lt $cbVideoFormat.Items.Count; $i++) {
+            if ([string]$cbVideoFormat.Items[$i].Tag -eq $formatVal) { $fmtIdx = $i; break }
+        }
+        if ($fmtIdx -ge 0) { $cbVideoFormat.SelectedIndex = $fmtIdx } else { $cbVideoFormat.SelectedIndex = 0 }
 
-    } catch {}
+    } catch {
+        [void]$script:InitReadFailed.Add('data\MPV-SW-Capture.bat')
+    }
 }
 
 switch ($periodMode) {
-    "minimum"     { $rbPeriodMin.Checked  = $true }
-    "fundamental" { $rbPeriodFund.Checked = $true }
-    "maximum"     { $rbPeriodMax.Checked  = $true }
-    default       { $rbPeriodMin.Checked  = $true }
+    "minimum"     { $rbPeriodMin.IsChecked  = $true }
+    "fundamental" { $rbPeriodFund.IsChecked = $true }
+    "default"     { $rbPeriodDef.IsChecked  = $true }
+    "maximum"     { $rbPeriodMax.IsChecked  = $true }
+    default       { $rbPeriodMin.IsChecked  = $true }
 }
 
-# Load record time from menu.conf
 $menuConfPath = Join-Path $script:RootDir "menu.conf"
 if (Test-Path $menuConfPath) {
     try {
         $mc = [System.IO.File]::ReadAllText($menuConfPath, [System.Text.Encoding]::UTF8)
         if ($mc -match 'Limit=(\d+) Sec') {
             switch ($matches[1]) {
-                "30"  { $rbRec30.Checked  = $true }
-                "60"  { $rbRec60.Checked  = $true }
-                "90"  { $rbRec90.Checked  = $true }
-                "120" { $rbRec120.Checked = $true }
+                "30"  { $rbRec30.IsChecked  = $true }
+                "60"  { $rbRec60.IsChecked  = $true }
+                "90"  { $rbRec90.IsChecked  = $true }
+                "120" { $rbRec120.IsChecked = $true }
             }
         }
-    } catch {}
+    } catch {
+        [void]$script:InitReadFailed.Add('menu.conf')
+    }
 }
 
-$savedLang = Load-GUILanguage
-Apply-Lang $savedLang
+Apply-Lang
+if ($script:InitReadFailed.Count -gt 0) {
+    Set-Status 'WarnReadSettings' $script:ACCENT3 @(($script:InitReadFailed -join ', '))
+} else {
+    Set-Status 'StatusReady' $script:MUTED
+}
 
-[System.Windows.Forms.Application]::Run($form)
+try {
+    [void]$window.ShowDialog()
+} catch {
+    [System.Windows.MessageBox]::Show((T 'MsgStartupError') + "`r`n" + $_.Exception.Message + "`r`n`r`n" + $_.ScriptStackTrace, (T 'MsgErrorTitle'), 'OK', 'Error') | Out-Null
+    exit 1
+}

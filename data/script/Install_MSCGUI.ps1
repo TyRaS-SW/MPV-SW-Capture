@@ -1,18 +1,47 @@
 # Install_MSCGUI.ps1 - By TyRaS-SW
-# GUI Installer/Updater for MPV-SW-Capture
-# EN/ES GUI - PowerShell 5+ (Windows 10/11)
+# Installer/Updater for MPV-SW-Capture (WPF GUI, EN/ES/JP, PowerShell 5+ / Win 10-11)
+# Translations: STPAPP_<lang>.dat (keys "01_"); active lang: data\lang\OSDLang.dat + language_list.dat
+# All UI text and log lines are translation keys, so the whole window re-translates live.
 
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-[System.Windows.Forms.Application]::EnableVisualStyles()
-[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+# WPF needs an STA thread: relaunch in STA if the host started us in MTA
+$script:StaError = $null
+if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    if ($PSCommandPath) {
+        try {
+            $relaunch = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "' + $PSCommandPath + '"'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $relaunch -ErrorAction Stop
+            exit
+        } catch {
+            $script:StaError = $_.Exception.Message
+        }
+    } else {
+        $script:StaError = 'The script path is unknown.'
+    }
+}
+
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+
+# WPF cannot run outside an STA thread: say why instead of failing later with an obscure error
+if ($script:StaError) {
+    [System.Windows.MessageBox]::Show(
+        "Could not restart in STA mode (required by WPF):`r`n" + $script:StaError,
+        "Installer", 'OK', 'Error') | Out-Null
+    exit 1
+}
+
+# Own AppUserModelID: the taskbar shows this window's icon instead of grouping it under PowerShell
+try {
+    Add-Type -Namespace INSTMSC -Name Shell -MemberDefinition '[System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern void SetCurrentProcessExplicitAppUserModelID(string appID);' -ErrorAction Stop
+    [INSTMSC.Shell]::SetCurrentProcessExplicitAppUserModelID('TyRaSSW.MPVSWCapture.InstallerUpdater')
+} catch { }
 
 # ============================================================
 #  ROBUST PATH DETECTION
 # ============================================================
 function Get-ScriptDir {
-    try { if ($PSCommandPath) { return (Split-Path -Parent $PSCommandPath) } } catch {}
-    try { if ($MyInvocation -and $MyInvocation.MyCommand -and $MyInvocation.MyCommand.Path) { return (Split-Path -Parent $MyInvocation.MyCommand.Path) } } catch {}
+    if ($PSCommandPath) { return (Split-Path -Parent $PSCommandPath) }
     return (Get-Location).Path
 }
 
@@ -28,319 +57,138 @@ function Get-RootDir {
 
 $script:RootDir = Get-RootDir
 
-# ============================================================
-#  LANGUAGE PERSISTENCE
-# ============================================================
-$script:LangFilePath = Join-Path $script:RootDir "data\script\GUILang.dat"
+# DAT and JSON files are written without BOM.
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-function Load-GUILanguage {
-    if (Test-Path $script:LangFilePath) {
+# ============================================================
+#  LANGUAGE (STPAPP_xx.dat system, prefix "01_")
+# ============================================================
+$script:LangDir      = Join-Path $script:RootDir "data\lang"
+$script:OSDLangFile  = Join-Path $script:LangDir "OSDLang.dat"
+$script:LangListFile = Join-Path $script:LangDir "language_list.dat"
+$script:LangPrefix   = "STPAPP"
+$script:KeyPrefix    = "01_"
+$script:LangDict     = @{}
+$script:CurrentLang  = "en"
+
+function Get-CurrentLanguage {
+    if (-not (Test-Path $script:OSDLangFile)) { return "en" }
+    try {
+        $content = [System.IO.File]::ReadAllText($script:OSDLangFile, [System.Text.Encoding]::UTF8)
+        $content = $content.Trim().TrimStart([char]0xFEFF)
+        if ($content -eq "") { return "en" }
+        return $content
+    } catch { return "en" }
+}
+
+function Set-CurrentLanguage {
+    param([string]$Lang)
+    try {
+        if (-not (Test-Path $script:LangDir)) { New-Item -ItemType Directory -Path $script:LangDir -Force | Out-Null }
+        [System.IO.File]::WriteAllText($script:OSDLangFile, $Lang, $script:Utf8NoBom)
+        return $true
+    } catch { return $false }
+}
+
+function Get-AvailableLanguages {
+    $defaults = @("en")
+    if (-not (Test-Path $script:LangListFile)) { return $defaults }
+    $langs = @()
+    try {
+        foreach ($line in [System.IO.File]::ReadAllLines($script:LangListFile, [System.Text.Encoding]::UTF8)) {
+            $clean = $line.Trim().TrimStart([char]0xFEFF)
+            if ($clean -ne "" -and -not $clean.StartsWith("#")) { $langs += $clean }
+        }
+    } catch { }
+    if ($langs.Count -eq 0) { return $defaults }
+    return $langs
+}
+
+function Load-LangDict {
+    param([string]$Lang)
+    $script:LangDict = @{}
+    # Selected language first, then English fills any missing key.
+    foreach ($l in @($Lang, "en")) {
+        $file = Join-Path $script:LangDir ($script:LangPrefix + "_" + $l + ".dat")
+        if (-not (Test-Path $file)) { continue }
         try {
-            $content = Get-Content $script:LangFilePath -Encoding UTF8 -Raw
-            $content = $content.Trim().ToUpper()
-            if ($content -eq "EN" -or $content -eq "ES") {
-                return $content
+            $content = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+            foreach ($line in ($content -split "`r?`n")) {
+                $line = $line.Trim().TrimStart([char]0xFEFF)
+                if ($line -eq "" -or $line.StartsWith("#")) { continue }
+                $eq = $line.IndexOf("=")
+                if ($eq -lt 1) { continue }
+                $k = $line.Substring(0, $eq).Trim()
+                $v = $line.Substring($eq + 1).Trim()
+                # the .dat files write line breaks as PowerShell escapes
+                $v = $v.Replace('`r`n', "`r`n").Replace('`n', "`n")
+                if (-not $script:LangDict.ContainsKey($k)) { $script:LangDict[$k] = $v }
             }
-        } catch {}
+        } catch { }
     }
-    Save-GUILanguage "EN"
-    return "EN"
 }
 
-function Save-GUILanguage([string]$lang) {
-    $dir = Split-Path -Parent $script:LangFilePath
-    if (-not (Test-Path $dir)) {
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+# T "Key" -> text of "01_Key" in the active language (falls back to English, then to the key itself)
+function T {
+    param([string]$Key)
+    $LookupKey = if ($Key -match '^\d\d_') { $Key } else { $script:KeyPrefix + $Key }
+    if ($script:LangDict.ContainsKey($LookupKey)) { return $script:LangDict[$LookupKey] }
+    if ($script:LangDict.ContainsKey($Key)) { return $script:LangDict[$Key] }
+    return $Key
+}
+
+# TK "Key" -> marker used as a log/format ARGUMENT that must be translated when the log is
+# drawn (so it follows the language even after a language switch).
+function TK {
+    param([string]$Key)
+    return ('{T:' + $Key + '}')
+}
+
+# Replaces every {T:Key} marker found in a list of format arguments with its translation.
+function Resolve-FmtArgs {
+    param($ArgList)
+    if ($null -eq $ArgList) { return ,@() }
+    $out = New-Object System.Collections.ArrayList
+    foreach ($a in @($ArgList)) {
+        if ($a -is [string] -and $a -match '^\{T:(\w+)\}$') { [void]$out.Add((T $Matches[1])) }
+        else { [void]$out.Add($a) }
     }
-    $content = if ($lang -eq "EN") { "en" } else { "es" }
-    [System.IO.File]::WriteAllText($script:LangFilePath, $content, [System.Text.Encoding]::UTF8)
+    return ,($out.ToArray())
 }
 
-# ============================================================
-#  FORM ICON
-# ============================================================
-function Get-AppIcon {
-    try {
-        $customIconPath = Join-Path $script:RootDir "data\icon\installmsc.ico"
-        if (Test-Path -LiteralPath $customIconPath) {
-            return New-Object System.Drawing.Icon($customIconPath)
-        }
-    } catch {}
-
-    try {
-        $exePath = [System.Windows.Forms.Application]::ExecutablePath
-        if ($exePath -and (Test-Path -LiteralPath $exePath)) {
-            return [System.Drawing.Icon]::ExtractAssociatedIcon($exePath)
-        }
-    } catch {}
-
-    return $null
-}
+# Active language is loaded now so that even startup errors can be translated.
+$script:CurrentLang = Get-CurrentLanguage
+Load-LangDict $script:CurrentLang
 
 # ============================================================
 #  COLOR PALETTE
 # ============================================================
-$script:BG      = [System.Drawing.Color]::FromArgb(18,  17,  14)
-$script:SURFACE = [System.Drawing.Color]::FromArgb(28,  26,  20)
-$script:CARD    = [System.Drawing.Color]::FromArgb(38,  35,  26)
-$script:ACCENT  = [System.Drawing.Color]::FromArgb(251, 191,  36)
-$script:ACCENT2 = [System.Drawing.Color]::FromArgb(74,  222, 128)
-$script:ACCENT3 = [System.Drawing.Color]::FromArgb(251, 146,  60)
-$script:TEXT    = [System.Drawing.Color]::FromArgb(230, 225, 210)
-$script:MUTED   = [System.Drawing.Color]::FromArgb(140, 130, 110)
-$script:SUCCESS = [System.Drawing.Color]::FromArgb(72,  199, 116)
-$script:ERROR_C = [System.Drawing.Color]::FromArgb(255, 100, 100)
-$script:NOTE_C  = [System.Drawing.Color]::FromArgb(220, 200, 130)
-
-# ============================================================
-#  FONTS
-# ============================================================
-$FontTitle        = New-Object System.Drawing.Font("Segoe UI", 18, [System.Drawing.FontStyle]::Bold)
-$FontSub          = New-Object System.Drawing.Font("Segoe UI",  9, [System.Drawing.FontStyle]::Regular)
-$FontBold         = New-Object System.Drawing.Font("Segoe UI",  9, [System.Drawing.FontStyle]::Bold)
-$FontBtn          = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
-$FontSmall        = New-Object System.Drawing.Font("Segoe UI",  8, [System.Drawing.FontStyle]::Regular)
-$FontBtnSmall     = New-Object System.Drawing.Font("Segoe UI",  9, [System.Drawing.FontStyle]::Bold)
-$FontSectionTitle = New-Object System.Drawing.Font("Segoe UI",  9, [System.Drawing.FontStyle]::Bold)
-$FontMono         = New-Object System.Drawing.Font("Consolas",  8, [System.Drawing.FontStyle]::Regular)
-
-# ============================================================
-#  STRINGS EN / ES
-# ============================================================
-$script:Lang = @{}
-$script:Lang["EN"] = @{
-    Title         = "MPV-SW-Capture - Installer / Updater"
-    HeaderSub     = "Installer / Updater  -  Download and update all required software."
-    HeaderNote    = "All files are installed in the same folder as this script."
-    LangLabel     = "GUI Language:"
-    ActionsTitle  = "ACTIONS"
-    S1Title       = "INSTALL OR UPDATE ffmpeg + ffplay"
-    S1Desc        = "Downloads the latest git build from GyanD/codexffmpeg (GitHub)."
-    S1Installed   = "Installed:"
-    S1Available   = "Available:"
-    S1Result      = "Result:"
-    S1None        = "not installed"
-    S1Checking    = "Checking..."
-    S1BtnCheck    = "Check"
-    S1BtnInstall  = "Install / Update"
-    S1ModeStable  = "Stable"
-    S1ModeDaily   = "Daily"
-    S2Title       = "INSTALL OR UPDATE mpv"
-    S2Desc        = "Downloads the latest build from zhongfly/mpv-winbuild (GitHub)."
-    S2Installed   = "Installed:"
-    S2Available   = "Available:"
-    S2Result      = "Result:"
-    S2None        = "not installed"
-    S2Checking    = "Checking..."
-    S2BtnCheck    = "Check"
-    S2BtnInstall  = "Install / Update"
-    S2VariantLbl  = "Variant:"
-    S2V1          = "x86_64  (64-bit, all CPUs)"
-    S2V2          = "x86_64-v3  (64-bit, Intel Haswell 2013+/AMD Excavator+)"
-    S2V3          = "aarch64  (ARM64)"
-    S3Title       = "INSTALL OR UPDATE MPV-SW-Capture"
-    S3Desc        = "Downloads the latest release from MPV-SW-Capture (GitHub)."
-    S3Installed   = "Installed:"
-    S3Available   = "Available:"
-    S3Result      = "Result:"
-    S3None        = "not installed"
-    S3Checking    = "Checking..."
-    S3BtnCheck    = "Check"
-    S3BtnInstall  = "Install / Update"
-    S4Title       = "INSTALLED VERSIONS"
-    S4Label       = "Installed versions and update status:"
-    ActCheckAll   = "Check All"
-    ActUpdateAll  = "Install / Update ALL"
-    ActForce      = "Force Reinstall ALL"
-    ForceConfirmTitle = "Confirm full reinstall"
-    ForceConfirmText  = "Are you sure you want to force reinstall all components?`r`n`r`nThis will redownload and reinstall ffmpeg, ffplay, mpv and MPV-SW-Capture."
-    StatusLbl         = "STATUS"
-    StatusReady       = "Ready."
-    StatusChecking    = "Checking versions..."
-    StatusDownloading = "Downloading..."
-    StatusDone        = "Done!"
-    StatusUpToDate    = "All up to date."
-    LogReady          = "Installer ready. Select an action."
-    LogCheckingFF     = "[ffmpeg]  Checking latest version..."
-    LogCheckingMpv    = "[mpv]     Checking latest version..."
-    LogCheckingMySW   = "[MPV-SW]  Checking latest version..."
-    LogFFUpToDate     = "[ffmpeg]  Already up to date ({0})."
-    LogMpvUpToDate    = "[mpv]     Already up to date ({0})."
-    LogMySWUpToDate   = "[MPV-SW]  Already up to date ({0})."
-    LogFFDownload     = "[ffmpeg]  Downloading {0}..."
-    LogMpvDownload    = "[mpv]     Downloading {0}..."
-    LogMySWDownload   = "[MPV-SW]  Downloading {0}..."
-    LogFFExtracting   = "[ffmpeg]  Extracting ffmpeg.exe and ffplay.exe..."
-    LogMpvExtracting  = "[mpv]     Extracting mpv.exe..."
-    LogMySWExtracting = "[MPV-SW]  Extracting files..."
-    LogFFDone         = "[ffmpeg]  Installed. Version: {0}"
-    LogMpvDone        = "[mpv]     Installed. Version: {0} [{1}]"
-    LogMySWDone       = "[MPV-SW]  Installed. Version: {0}"
-    LogFFError        = "[ffmpeg]  Error: {0}"
-    LogMpvError       = "[mpv]     Error: {0}"
-    LogMySWError      = "[MPV-SW]  Error: {0}"
-    LogAllDone        = "All operations completed."
-    LogFFNotFound     = "[ffmpeg]  No essentials asset found in release."
-    LogMpvNotFound    = "[mpv]     No compatible .7z asset found for variant '{0}'."
-    LogMySWNotFound   = "[MPV-SW]  No .zip asset found in release."
-    Log7zError        = "[7zr]     Could not download 7zr.exe: {0}"
-    LogApiError       = "GitHub API error for {0}: {1}"
-    LogForced         = "Force reinstall requested. Reinstalling all components."
-    ResLatest         = "You have the latest version installed!"
-    ResUpdate         = "You should update to the latest version."
-    ResNewer          = "You have a newer version not available yet. You should not update."
-    ResMissing        = "You do not have any version installed. You must install!"
-    ResUnknown        = "Version not checked yet."
-    SumUnknown        = "Update unknown"
-    LogRateLimit      = "GitHub API rate limit reached. Add data/.github-token.txt or set GITHUB_TOKEN."
-    StatusRateLimit   = "API limit reached. Wait ~1 hour or use Manual Install."
-    StatusRateLimitInline = "API limit reached. Wait ~1 hour or use MANUAL Install."
-    SumLatest         = "OK Latest version installed"
-    SumOutdated       = "! Update available"
-    SumNewer          = "> Local version is newer than offered"
-    SumMissing        = "X Not installed"
-    IconLatest        = "+"
-    IconUpdate        = "!"
-    IconNewer         = "?"
-    IconMissing       = "x"
-    ExtraToolsTitle   = "EXTRA TOOLS for MPV-SW-Capture"
-    ExtraToolsInstall = "INSTALL EXTRA TOOLS"
-    ExtraToolsCheckbox = "Install Extra Tools with Install / Update All?"
-    ExtraToolsInstalled = "Extra Tools installed successfully."
-    ExtraToolsNotFound = "No TOOLS ZIP found in the latest release."
-    ExtraToolsAlreadyInstalled = "Extra Tools are already installed."
-    ExtraToolsLogInstall = "[ExtraTools] Installing..."
-    ExtraToolsLogError = "[ExtraTools] Error: {0}"
-    # --- Clean install ---
-    CleanInstallCheckbox   = "Clean install (move old files to OLDMSC)"
-    CleanInstallDoneTitle  = "Clean install completed"
-    CleanInstallDoneText   = "Clean install completed successfully.`r`n`r`nYour old files were backed up to:`r`n{0}`r`n`r`nPlease close and reopen the installer to use the new version."
-    CleanInstallLogMoved   = "[Clean] {0} items moved to {1}"
-    CleanInstallLogNothing = "[Clean] Nothing to move."
-    CleanInstallLogFailed  = "[Clean] Could not move {0}: {1}"
-    CleanInstallLogToolsBackup  = "[Clean] Backed up {0} tools config files."
-    CleanInstallLogToolsRestore = "[Clean] Restored {0} tools config files."
-    CleanInstallLogDone    = "[Clean] Clean install completed. Old files at: {0}"
-    CleanInstallLogError   = "[Clean] Error: {0}"
-}
-$script:Lang["ES"] = @{
-    Title         = "MPV-SW-Capture - Instalador / Actualizador"
-    HeaderSub     = "Instalador / Actualizador  -  Descarga y actualiza todos los softwares necesarios."
-    HeaderNote    = "Todos los archivos se instalan en la misma carpeta que este script."
-    LangLabel     = "Idioma del GUI:"
-    ActionsTitle  = "ACCIONES"
-    S1Title       = "INSTALAR O ACTUALIZAR ffmpeg + ffplay"
-    S1Desc        = "Descarga el ultimo build git de GyanD/codexffmpeg (GitHub)."
-    S1Installed   = "Instalada:"
-    S1Available   = "Disponible:"
-    S1Result      = "Resultado:"
-    S1None        = "no instalado"
-    S1Checking    = "Verificando..."
-    S1BtnCheck    = "Verificar"
-    S1BtnInstall  = "Instalar / Actualizar"
-    S1ModeStable  = "Estable"
-    S1ModeDaily   = "Diario"
-    S2Title       = "INSTALAR O ACTUALIZAR mpv"
-    S2Desc        = "Descarga el ultimo build de zhongfly/mpv-winbuild (GitHub)."
-    S2Installed   = "Instalada:"
-    S2Available   = "Disponible:"
-    S2Result      = "Resultado:"
-    S2None        = "no instalado"
-    S2Checking    = "Verificando..."
-    S2BtnCheck    = "Verificar"
-    S2BtnInstall  = "Instalar / Actualizar"
-    S2VariantLbl  = "Variante:"
-    S2V1          = "x86_64  (64-bit, todos CPUs)"
-    S2V2          = "x86_64-v3  (64-bit, Intel Haswell 2013+/AMD Excavator+)"
-    S2V3          = "aarch64  (ARM64)"
-    S3Title       = "INSTALAR O ACTUALIZAR MPV-SW-Capture"
-    S3Desc        = "Descarga la ultima release de MPV-SW-Capture (GitHub)."
-    S3Installed   = "Instalada:"
-    S3Available   = "Disponible:"
-    S3Result      = "Resultado:"
-    S3None        = "no instalado"
-    S3Checking    = "Verificando..."
-    S3BtnCheck    = "Verificar"
-    S3BtnInstall  = "Instalar / Actualizar"
-    S4Title       = "VERSIONES INSTALADAS"
-    S4Label       = "Versiones instaladas y estado de actualizacion:"
-    ActCheckAll   = "Verificar Todo"
-    ActUpdateAll  = "Instalar / Actualizar TODO"
-    ActForce      = "Reinstalar TODO (forzar)"
-    ForceConfirmTitle = "Confirmar reinstalacion total"
-    ForceConfirmText  = "Estas seguro de forzar la reinstalacion de todos los componentes?`r`n`r`nEsto volvera a descargar y reinstalar ffmpeg, ffplay, mpv y MPV-SW-Capture."
-    StatusLbl         = "ESTADO"
-    StatusReady       = "Listo."
-    StatusChecking    = "Verificando versiones..."
-    StatusDownloading = "Descargando..."
-    StatusDone        = "Listo!"
-    StatusUpToDate    = "Todo actualizado."
-    LogReady          = "Installer listo. Selecciona una accion."
-    LogCheckingFF     = "[ffmpeg]  Verificando ultima version..."
-    LogCheckingMpv    = "[mpv]     Verificando ultima version..."
-    LogCheckingMySW   = "[MPV-SW]  Verificando ultima version..."
-    LogFFUpToDate     = "[ffmpeg]  Ya esta actualizado ({0})."
-    LogMpvUpToDate    = "[mpv]     Ya esta actualizado ({0})."
-    LogMySWUpToDate   = "[MPV-SW]  Ya esta actualizado ({0})."
-    LogFFDownload     = "[ffmpeg]  Descargando {0}..."
-    LogMpvDownload    = "[mpv]     Descargando {0}..."
-    LogMySWDownload   = "[MPV-SW]  Descargando {0}..."
-    LogFFExtracting   = "[ffmpeg]  Extrayendo ffmpeg.exe y ffplay.exe..."
-    LogMpvExtracting  = "[mpv]     Extrayendo mpv.exe..."
-    LogMySWExtracting = "[MPV-SW]  Extrayendo archivos..."
-    LogFFDone         = "[ffmpeg]  Instalado. Version: {0}"
-    LogMpvDone        = "[mpv]     Instalado. Version: {0} [{1}]"
-    LogMySWDone       = "[MPV-SW]  Instalado. Version: {0}"
-    LogFFError        = "[ffmpeg]  Error: {0}"
-    LogMpvError       = "[mpv]     Error: {0}"
-    LogMySWError      = "[MPV-SW]  Error: {0}"
-    LogAllDone        = "Todas las operaciones completadas."
-    LogFFNotFound     = "[ffmpeg]  No se encontro asset essentials en la release."
-    LogMpvNotFound    = "[mpv]     No se encontro asset .7z para la variante '{0}'."
-    LogMySWNotFound   = "[MPV-SW]  No se encontro asset .zip en la release."
-    Log7zError        = "[7zr]     No se pudo descargar 7zr.exe: {0}"
-    LogApiError       = "Error de API de GitHub para {0}: {1}"
-    LogForced         = "Reinstalacion forzada solicitada. Reinstalando todos los componentes."
-    ResLatest         = "Tienes la ultima version instalada!"
-    ResUpdate         = "Deberias actualizar a la ultima version."
-    ResNewer          = "Tienes una version mas nueva aun no disponible. No deberias actualizar."
-    ResMissing        = "No tienes ninguna version instalada. Debes instalar!"
-    ResUnknown        = "Version aun no verificada."
-    SumUnknown        = "Actualizacion desconocida"
-    LogRateLimit      = "Se alcanzo el limite de GitHub API. Agrega data/.github-token.txt o define GITHUB_TOKEN."
-    StatusRateLimit   = "Limite API alcanzado. Espera ~1 hora o usa Manual Install."
-    StatusRateLimitInline = "Limite API alcanzado. Espera ~1 hora o usa Instalacion MANUAL."
-    SumLatest         = "OK Ultima version instalada"
-    SumOutdated       = "! Hay actualizacion disponible"
-    SumNewer          = "> La version local es mas nueva que la ofrecida"
-    SumMissing        = "X No instalado"
-    IconLatest        = "+"
-    IconUpdate        = "!"
-    IconNewer         = "?"
-    IconMissing       = "x"
-    ExtraToolsTitle   = "HERRAMIENTAS ADICIONALES para MPV-SW-Capture"
-    ExtraToolsInstall = "INSTALAR HERRAMIENTAS"
-    ExtraToolsCheckbox = "Instalar Herramientas Adicionales con Install / Update ALL?"
-    ExtraToolsInstalled = "Herramientas Adicionales instaladas correctamente."
-    ExtraToolsNotFound = "No se encontró ningún ZIP de TOOLS en la última release."
-    ExtraToolsAlreadyInstalled = "Las Herramientas Adicionales ya están instaladas."
-    ExtraToolsLogInstall = "[ExtraTools] Instalando..."
-    ExtraToolsLogError = "[ExtraTools] Error: {0}"
-    # --- Clean install ---
-    CleanInstallCheckbox   = "Instalacion limpia (mover archivos viejos a OLDMSC)"
-    CleanInstallDoneTitle  = "Instalacion limpia completada"
-    CleanInstallDoneText   = "Instalacion limpia completada correctamente.`r`n`r`nTus archivos viejos fueron respaldados en:`r`n{0}`r`n`r`nCerra y reabri el instalador para usar la version nueva."
-    CleanInstallLogMoved   = "[Clean] {0} elementos movidos a {1}"
-    CleanInstallLogNothing = "[Clean] Nada para mover."
-    CleanInstallLogFailed  = "[Clean] No se pudo mover {0}: {1}"
-    CleanInstallLogToolsBackup  = "[Clean] {0} archivos de configuracion de tools respaldados."
-    CleanInstallLogToolsRestore = "[Clean] {0} archivos de configuracion de tools restaurados."
-    CleanInstallLogDone    = "[Clean] Instalacion limpia completada. Archivos viejos en: {0}"
-    CleanInstallLogError   = "[Clean] Error: {0}"
+function New-Brush([string]$hex) {
+    $b = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
+    try { if ($b.CanFreeze) { $b.Freeze() } } catch {}
+    return $b
 }
 
-$script:CurrentLang = "EN"
-function T { param([string]$key) return $script:Lang[$script:CurrentLang][$key] }
+$script:ACCENT3 = New-Brush '#FB923C'   # (251,146,60)
+$script:TEXT    = New-Brush '#E6E1D2'   # (230,225,210)
+$script:MUTED   = New-Brush '#8C826E'   # (140,130,110)
+$script:SUCCESS = New-Brush '#48C774'   # (72,199,116)
+$script:ERROR_C = New-Brush '#FF6464'   # (255,100,100)
+$script:NOTE_C  = New-Brush '#DCC882'   # (220,200,130)
+
+# ============================================================
+#  UI PUMP (DoEvents equivalent for WPF)
+# ============================================================
+function Pump-Ui {
+    try {
+        $frame = New-Object System.Windows.Threading.DispatcherFrame
+        [void][System.Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvoke(
+            'Background',
+            [System.Windows.Threading.DispatcherOperationCallback]{ param($f) $f.Continue = $false; return $null },
+            $frame)
+        [System.Windows.Threading.Dispatcher]::PushFrame($frame)
+    } catch {}
+}
 
 # ============================================================
 #  PATHS & APIS
@@ -387,113 +235,31 @@ function Get-GitHubHeaders {
 }
 
 function Get-FFmpegMode {
-    if ($script:rbFFStable -and $script:rbFFStable.Checked) { return 'stable' }
+    if ($script:rbFFStable -and ($script:rbFFStable.IsChecked -eq $true)) { return 'stable' }
     return 'daily'
-}
-
-# ============================================================
-#  UI HELPERS
-# ============================================================
-function New-Lbl([string]$text,[int]$x,[int]$y,[int]$w,[int]$h,
-                 [System.Drawing.Font]$font,[System.Drawing.Color]$color) {
-    if (-not $font)     { $font  = $FontSub }
-    if ($color.IsEmpty) { $color = $script:TEXT }
-    $l = New-Object System.Windows.Forms.Label
-    $l.Text=$text; $l.Location=[System.Drawing.Point]::new($x,$y)
-    $l.Size=[System.Drawing.Size]::new($w,$h); $l.Font=$font
-    $l.ForeColor=$color; $l.BackColor=[System.Drawing.Color]::Transparent
-    $l.AutoSize=$false; return $l
-}
-function New-Pnl([int]$x,[int]$y,[int]$w,[int]$h,[System.Drawing.Color]$color) {
-    if ($color.IsEmpty) { $color = $script:CARD }
-    $p = New-Object System.Windows.Forms.Panel
-    $p.Location=[System.Drawing.Point]::new($x,$y); $p.Size=[System.Drawing.Size]::new($w,$h)
-    $p.BackColor=$color; return $p
-}
-function New-RB([string]$text,[int]$x,[int]$y,[int]$w) {
-    $r = New-Object System.Windows.Forms.RadioButton
-    $r.Text=$text; $r.Location=[System.Drawing.Point]::new($x,$y)
-    $r.Size=[System.Drawing.Size]::new($w,22); $r.Font=$FontSub
-    $r.ForeColor=$script:TEXT; $r.BackColor=[System.Drawing.Color]::Transparent; return $r
-}
-function Style-Btn([System.Windows.Forms.Button]$btn,
-                   [System.Drawing.Color]$bg,[System.Drawing.Color]$fg) {
-    if ($bg.IsEmpty) { $bg=$script:ACCENT }
-    if ($fg.IsEmpty) { $fg=$script:BG }
-    $btn.BackColor=$bg; $btn.ForeColor=$fg; $btn.Font=$FontBtn
-    $btn.FlatStyle='Flat'; $btn.FlatAppearance.BorderSize=0
-    $btn.Cursor=[System.Windows.Forms.Cursors]::Hand
-}
-
-function Set-ManualButtonVisibleText([System.Windows.Forms.Button]$btn,[string]$txt) {
-    $btn.Text = $txt
-    $btn.Font = New-Object System.Drawing.Font('Microsoft Sans Serif', 8, [System.Drawing.FontStyle]::Bold)
-    $btn.ForeColor = [System.Drawing.Color]::White
-    $btn.BackColor = [System.Drawing.Color]::FromArgb(45, 38, 26)
-    $btn.UseVisualStyleBackColor = $false
-    $btn.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-    $btn.ImageAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-    $btn.Padding = [System.Windows.Forms.Padding]::new(0)
-    $btn.FlatStyle = 'Flat'
-    $btn.FlatAppearance.BorderSize = 1
-    $btn.FlatAppearance.BorderColor = $script:ACCENT3
-    $btn.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(55, 46, 30)
-    $btn.FlatAppearance.MouseDownBackColor = [System.Drawing.Color]::FromArgb(60, 50, 32)
-    $btn.AutoEllipsis = $false
-    $btn.AutoSize = $false
-    $btn.Refresh()
-}
-
-function Style-ManualBtn([System.Windows.Forms.Button]$btn) {
-    $btn.Font = $FontBtnSmall
-    $btn.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-    $btn.Image = $null
-    $btn.UseMnemonic = $false
-    $btn.UseVisualStyleBackColor = $false
-    $btn.BackColor = [System.Drawing.Color]::FromArgb(36,32,24)
-    $btn.ForeColor = [System.Drawing.Color]::White
-    $btn.FlatStyle = 'Popup'
-    $btn.FlatAppearance.BorderSize = 1
-    $btn.FlatAppearance.BorderColor = $script:ACCENT3
-    $btn.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(48,42,30)
-    $btn.FlatAppearance.MouseDownBackColor = [System.Drawing.Color]::FromArgb(54,46,32)
-}
-
-function Style-LangBtn([System.Windows.Forms.Button]$btn,[bool]$active) {
-    $btn.Font=New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-    $btn.FlatStyle='Flat'
-    $btn.FlatAppearance.BorderSize=1
-    $btn.Cursor=[System.Windows.Forms.Cursors]::Hand
-    $btn.AutoSize=$false
-    $btn.TextAlign=[System.Drawing.ContentAlignment]::MiddleCenter
-    $btn.UseMnemonic=$false
-    if ($active) {
-        $btn.BackColor=$script:ACCENT; $btn.ForeColor=$script:BG
-        $btn.FlatAppearance.BorderColor=$script:ACCENT
-    } else {
-        $btn.BackColor=$script:SURFACE; $btn.ForeColor=$script:MUTED
-        $btn.FlatAppearance.BorderColor=$script:MUTED
-    }
-}
-
-function New-CardXY([System.Windows.Forms.Control]$parent,
-    [int]$x,[int]$y,[int]$w,[int]$h,[string]$titleKey) {
-    $card=New-Pnl $x $y $w $h $script:CARD
-    $bar=New-Pnl 0 0 $w 3 $script:ACCENT; $card.Controls.Add($bar)
-    $lT=New-Lbl (T $titleKey) 14 8 ($w-20) 22 $FontSectionTitle $script:ACCENT
-    $card.Controls.Add($lT); $parent.Controls.Add($card); return $card
 }
 
 # ============================================================
 #  VERSION FILE HELPERS
 # ============================================================
+# Single place that writes the version file. Errors are NOT swallowed: callers decide how to report them.
+function Write-VersionFile($Obj, [string]$Path = $script:VersionFile) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
+    [System.IO.File]::WriteAllText($Path, ($Obj | ConvertTo-Json -Depth 4), $script:Utf8NoBom)
+}
+
 function Get-InstalledVersions {
-    $dataDir = Join-Path $script:SD "data"
-    if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir | Out-Null }
+    $default = [PSCustomObject]@{ ffmpeg=""; mpv=""; mpvVariant=""; mpvsw=""; tools="" }
+    New-Item -ItemType Directory -Path (Join-Path $script:SD "data") -Force | Out-Null
     if (Test-Path $script:VersionFile) {
-        try { return Get-Content $script:VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+        try {
+            $obj = Get-Content $script:VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($obj -is [System.Management.Automation.PSCustomObject]) { return $obj }
+        } catch {}
+        # Empty or corrupt file: silently replace it with a clean one (versions are re-detected from the installed files)
+        try { Write-VersionFile $default } catch {}
     }
-    return [PSCustomObject]@{ ffmpeg=""; mpv=""; mpvVariant=""; mpvsw=""; tools="" }
+    return $default
 }
 
 function Save-InstalledVersions {
@@ -505,24 +271,12 @@ function Save-InstalledVersions {
         [string]$tools
     )
     $e = Get-InstalledVersions
-    if ($PSBoundParameters.ContainsKey('ffmpeg')) {
-        $e | Add-Member -Force -NotePropertyName ffmpeg -NotePropertyValue $ffmpeg
+    foreach ($name in 'ffmpeg', 'mpv', 'mpvVariant', 'mpvsw', 'tools') {
+        if ($PSBoundParameters.ContainsKey($name)) {
+            $e | Add-Member -Force -NotePropertyName $name -NotePropertyValue $PSBoundParameters[$name]
+        }
     }
-    if ($PSBoundParameters.ContainsKey('mpv')) {
-        $e | Add-Member -Force -NotePropertyName mpv -NotePropertyValue $mpv
-    }
-    if ($PSBoundParameters.ContainsKey('mpvVariant')) {
-        $e | Add-Member -Force -NotePropertyName mpvVariant -NotePropertyValue $mpvVariant
-    }
-    if ($PSBoundParameters.ContainsKey('mpvsw')) {
-        $e | Add-Member -Force -NotePropertyName mpvsw -NotePropertyValue $mpvsw
-    }
-    if ($PSBoundParameters.ContainsKey('tools')) {
-        $e | Add-Member -Force -NotePropertyName tools -NotePropertyValue $tools
-    }
-    $sd = Join-Path $script:SD "data"
-    if (-not (Test-Path $sd)) { New-Item -ItemType Directory -Path $sd | Out-Null }
-    $e | ConvertTo-Json | Set-Content $script:VersionFile -Encoding UTF8
+    Write-VersionFile $e
 }
 
 function Get-MpvSwOfflineVersion {
@@ -562,7 +316,7 @@ function Sync-FFmpegVersionFromOffline {
     $offlineCanon = Get-FFmpegDisplayVersion $offline
     if (-not $offlineCanon) { $offlineCanon = $offline }
     if ($json.ffmpeg -eq $offlineCanon) { return $false }
-    Save-InstalledVersions -ffmpeg $offlineCanon -mpv $json.mpv -mpvVariant $json.mpvVariant -mpvsw $json.mpvsw
+    try { Save-InstalledVersions -ffmpeg $offlineCanon -mpv $json.mpv -mpvVariant $json.mpvVariant -mpvsw $json.mpvsw } catch { return $false }
     return $true
 }
 
@@ -585,7 +339,7 @@ function Sync-MpvExeVersionFromOffline {
     $json = Get-InstalledVersions
     if ($json.mpv -eq $offline) { return $false }
     if ($json.mpv -and $json.mpv -ne '') { return $false }
-    Save-InstalledVersions -ffmpeg $json.ffmpeg -mpv $offline -mpvVariant $json.mpvVariant -mpvsw $json.mpvsw
+    try { Save-InstalledVersions -ffmpeg $json.ffmpeg -mpv $offline -mpvVariant $json.mpvVariant -mpvsw $json.mpvsw } catch { return $false }
     return $true
 }
 
@@ -594,10 +348,11 @@ function Sync-MpvSwVersionFromOffline {
     if (-not $offline) { return $false }
     $json = Get-InstalledVersions
     if ($json.mpvsw -eq $offline) { return $false }
-    Save-InstalledVersions -ffmpeg $json.ffmpeg -mpv $json.mpv -mpvVariant $json.mpvVariant -mpvsw $offline
+    try { Save-InstalledVersions -ffmpeg $json.ffmpeg -mpv $json.mpv -mpvVariant $json.mpvVariant -mpvsw $offline } catch { return $false }
     return $true
 }
 
+# Best effort: if the version file cannot be written, the install functions report it
 function Sync-OfflineInstalledVersions {
     $changed = $false
     if (Sync-FFmpegVersionFromOffline) { $changed = $true }
@@ -625,11 +380,11 @@ function Rewrite-MpvJsonToOnlineTag([string]$onlineTag) {
     $localHash  = Get-MpvHashFragment $current
     $remoteHash = Get-MpvHashFragment $onlineTag
     if (-not $localHash -or -not $remoteHash) {
-        Log-Warn ('[mpv] Hash missing. local=' + $current + ' | online=' + $onlineTag)
+        Log-WarnT 'LogMpvHashMissing' @($current, $onlineTag)
         return $false
     }
     if (-not ($localHash.StartsWith($remoteHash) -or $remoteHash.StartsWith($localHash))) {
-        Log-Warn ('[mpv] Hash mismatch. local=' + $localHash + ' | online=' + $remoteHash)
+        Log-WarnT 'LogMpvHashMismatch' @($localHash, $remoteHash)
         return $false
     }
 
@@ -640,10 +395,8 @@ function Rewrite-MpvJsonToOnlineTag([string]$onlineTag) {
         mpvsw      = $json.mpvsw
         tools      = $(if ($json.tools) { $json.tools } else { '' })
     }
-    $sd = Join-Path $script:SD 'data'
-    if (-not (Test-Path $sd)) { New-Item -ItemType Directory -Path $sd | Out-Null }
-    $obj | ConvertTo-Json -Depth 4 | Set-Content $script:VersionFile -Encoding UTF8 -Force
-    Log-OK ('[mpv] JSON canonized to online tag: ' + $onlineTag)
+    try { Write-VersionFile $obj } catch { return $false }
+    Log-OKT 'LogMpvJsonCanon' @($onlineTag)
     return $true
 }
 
@@ -658,11 +411,11 @@ function Rewrite-FFmpegJsonToOnlineTag([string]$onlineTag) {
     $remoteDisplay = Get-FFmpegDisplayVersion $onlineTag
 
     if (-not $localDisplay -or -not $remoteDisplay) {
-        Log-Warn ('[ffmpeg] Display version missing. local=' + $current + ' | online=' + $onlineTag)
+        Log-WarnT 'LogFFVersionMissing' @($current, $onlineTag)
         return $false
     }
     if ($localDisplay -ne $remoteDisplay) {
-        Log-Warn ('[ffmpeg] Version mismatch. local=' + $localDisplay + ' | online=' + $remoteDisplay)
+        Log-WarnT 'LogFFVersionMismatch' @($localDisplay, $remoteDisplay)
         return $false
     }
 
@@ -673,71 +426,19 @@ function Rewrite-FFmpegJsonToOnlineTag([string]$onlineTag) {
         mpvsw      = $json.mpvsw
         tools      = $(if ($json.tools) { $json.tools } else { '' })
     }
-    $sd = Join-Path $script:SD 'data'
-    if (-not (Test-Path $sd)) { New-Item -ItemType Directory -Path $sd | Out-Null }
-    $obj | ConvertTo-Json -Depth 4 | Set-Content $script:VersionFile -Encoding UTF8 -Force
-    Log-OK ('[ffmpeg] JSON canonized to online tag: ' + $onlineTag)
+    try { Write-VersionFile $obj } catch { return $false }
+    Log-OKT 'LogFFJsonCanon' @($onlineTag)
     return $true
 }
 
 # ============================================================
-#  DOWNLOAD / EXTRACT / LOG
+#  DOWNLOAD / EXTRACT
 # ============================================================
 function Ensure-TempDir {
     if (-not (Test-Path $script:TempDir)) { New-Item -ItemType Directory -Path $script:TempDir | Out-Null }
 }
 function Remove-TempDir {
     if (Test-Path $script:TempDir) { Remove-Item -Recurse -Force $script:TempDir -ErrorAction SilentlyContinue }
-}
-function Append-Log([string]$msg,[System.Drawing.Color]$color) {
-    if ($null -eq $script:LogBox) { return }
-    if ($null -eq $msg) { $msg = '' }
-    try {
-        $safeColor = if ($null -ne $color -and -not $color.IsEmpty) { $color } else { $script:TEXT }
-    } catch {
-        $safeColor = $script:TEXT
-    }
-    if ($null -eq $safeColor) { $safeColor = [System.Drawing.Color]::White }
-    try {
-        $script:LogBox.SelectionStart = $script:LogBox.TextLength
-        $script:LogBox.SelectionLength = 0
-        $script:LogBox.SelectionColor = $safeColor
-        $script:LogBox.AppendText($msg + "`n")
-        $script:LogBox.SelectionColor = $script:LogBox.ForeColor
-        $script:LogBox.ScrollToCaret()
-    } catch {
-        try { $script:LogBox.AppendText($msg + "`n") } catch {}
-    }
-    [System.Windows.Forms.Application]::DoEvents()
-}
-function Log-Info([string]$m)  { Append-Log $m $script:TEXT }
-function Log-OK([string]$m)    { Append-Log $m $script:SUCCESS }
-function Log-Warn([string]$m)  { Append-Log $m $script:NOTE_C }
-function Log-Error([string]$m) { Append-Log $m $script:ERROR_C }
-
-function Set-Status([string]$msg,[System.Drawing.Color]$color) {
-    if ($script:GitHubRateLimited -and $msg -ne (T 'StatusRateLimitInline')) {
-        $script:lStatus.Text = (T 'StatusRateLimitInline')
-        $script:lStatus.ForeColor = $script:NOTE_C
-    } else {
-        $script:lStatus.Text = $msg
-        $script:lStatus.ForeColor = $color
-    }
-    [System.Windows.Forms.Application]::DoEvents()
-}
-function Set-BlockedStatus {
-    $script:GitHubRateLimited = $true
-    $script:lStatus.Text = (T 'StatusRateLimitInline')
-    $script:lStatus.ForeColor = $script:NOTE_C
-    [System.Windows.Forms.Application]::DoEvents()
-}
-function Set-ApiStatus([string]$msg,[System.Drawing.Color]$color) {
-    if ($msg) {
-        $script:lStatus.Text = $msg
-        $script:lStatus.ForeColor = $color
-        $script:lStatus.Refresh()
-    }
-    [System.Windows.Forms.Application]::DoEvents()
 }
 
 function Open-Url([string]$url) {
@@ -752,8 +453,8 @@ function Open-Url([string]$url) {
         [System.Diagnostics.Process]::Start($psi) | Out-Null
         return $true
     } catch {}
-    try { [System.Windows.Forms.Clipboard]::SetText($url) } catch {}
-    [System.Windows.Forms.MessageBox]::Show('Could not open the browser automatically.`n`nThe URL was copied to the clipboard:`n' + $url, 'MPV-SW-Capture', 'OK', 'Warning') | Out-Null
+    try { [System.Windows.Clipboard]::SetText($url) } catch {}
+    Show-Msg ([string]::Format((T 'MsgBrowserFail'), $url)) (T 'MsgTitle') 'OK' 'Warning' | Out-Null
     return $false
 }
 
@@ -865,18 +566,18 @@ function Update-MpvAvailableForSelection {
         $script:CheckedMpvAvailable = $ver
         if ($script:lMpv_Avail) {
             $script:lMpv_Avail.Text = (T 'S2Available') + '  ' + $ver
-            $script:lMpv_Avail.ForeColor = $script:SUCCESS
+            $script:lMpv_Avail.Foreground = $script:SUCCESS
         }
     } else {
         $script:CheckedMpvAvailable = $null
         if ($script:lMpv_Avail) {
-            $script:lMpv_Avail.Text = (T 'S2Available') + '  ?'
-            $script:lMpv_Avail.ForeColor = $script:ERROR_C
+            $script:lMpv_Avail.Text = (T 'S2Available') + '  ' + (T 'ValueUnknown')
+            $script:lMpv_Avail.Foreground = $script:ERROR_C
         }
     }
     if ($script:lMpv_Result) {
         $iv = (Get-InstalledVersions).mpv
-        $script:lMpv_Result.Text = $(if ($script:CheckedMpvAvailable) { (Get-ResultIcon $iv $script:CheckedMpvAvailable) } else { '-' }) +
+        $script:lMpv_Result.Text = $(if ($script:CheckedMpvAvailable) { (Get-ResultIcon $iv $script:CheckedMpvAvailable) } else { (T 'IconUnknown') }) +
             ' ' + (T 'S2Result') + '  ' +
             $(if ($script:CheckedMpvAvailable) { (Get-ResultMessage $iv $script:CheckedMpvAvailable) } else { (T 'ResUnknown') })
     }
@@ -899,8 +600,8 @@ function Clear-RemoteCache {
 }
 
 function Get-SelectedMpvVariant {
-    if ($script:rbV2 -and $script:rbV2.Checked) { return 'x86_64-v3' }
-    if ($script:rbV3 -and $script:rbV3.Checked) { return 'aarch64' }
+    if ($script:rbV2 -and ($script:rbV2.IsChecked -eq $true)) { return 'x86_64-v3' }
+    if ($script:rbV3 -and ($script:rbV3.IsChecked -eq $true)) { return 'aarch64' }
     return 'x86_64'
 }
 
@@ -927,17 +628,17 @@ function Get-7zrExe {
         return $sevenZr
     }
 
-    Log-Info "[7z] Downloading 7zr.exe (one-time)..."
+    Log-InfoT 'Log7zDownloading'
     try {
         $ProgressPreference = 'SilentlyContinue'
         Invoke-WebRequest -Uri 'https://www.7-zip.org/a/7zr.exe' -OutFile $sevenZr -UseBasicParsing
         $ProgressPreference = 'Continue'
     } catch {
-        Log-Error ([string]::Format((T 'Log7zError'), $_.Exception.Message))
+        Log-ErrorT 'Log7zError' @($_.Exception.Message)
         return $null
     }
     if (-not (Test-Path -LiteralPath $sevenZr)) {
-        Log-Error ([string]::Format((T 'Log7zError'), 'download produced no file'))
+        Log-ErrorT 'Log7zError' @((TK 'ErrDownloadNoFile'))
         return $null
     }
     $script:Cached7zrExe = $sevenZr
@@ -961,9 +662,9 @@ function Expand-Archive7z {
         if ($p.ExitCode -eq 0) {
             return $true
         }
-        Log-Warn ("[tar] Extraction failed with code " + $p.ExitCode + ". Falling back to 7zr.")
+        Log-WarnT 'LogTarFailedCode' @($p.ExitCode)
     } catch {
-        Log-Warn ("[tar] Extraction error: " + $_.Exception.Message + ". Falling back to 7zr.")
+        Log-WarnT 'LogTarError' @($_.Exception.Message)
     }
 
     # --- Attempt 2: 7zr fallback ---
@@ -978,7 +679,7 @@ function Expand-Archive7z {
 
     $sevenZr = Get-7zrExe
     if (-not $sevenZr) {
-        Log-Error "[7z] No 7z extractor available for fallback."
+        Log-ErrorT 'Log7zNoExtractor'
         return $false
     }
 
@@ -991,13 +692,13 @@ function Expand-Archive7z {
             -Wait -PassThru -WindowStyle Minimized
 
         if ($p.ExitCode -eq 0) {
-            Log-OK "[7z] Extraction succeeded with 7zr fallback."
+            Log-OKT 'Log7zFallbackOK'
             return $true
         }
-        Log-Error ("[7z] Fallback extraction failed with code " + $p.ExitCode)
+        Log-ErrorT 'Log7zFallbackCode' @($p.ExitCode)
         return $false
     } catch {
-        Log-Error ("[7z] Fallback extraction error: " + $_.Exception.Message)
+        Log-ErrorT 'Log7zFallbackError' @($_.Exception.Message)
         return $false
     }
 }
@@ -1011,13 +712,13 @@ function Expand-ArchiveZip {
         Expand-Archive -Path $archive -DestinationPath $dest -Force -ErrorAction Stop
         return $true
     } catch {
-        Log-Error ("[zip] Extraction error: " + $_.Exception.Message)
+        Log-ErrorT 'LogZipError' @($_.Exception.Message)
         return $false
     }
 }
 
 function Download-File([string]$url,[string]$out,[string]$logKey) {
-    Log-Info ([string]::Format((T $logKey),[System.IO.Path]::GetFileName($out)))
+    Log-InfoT $logKey @([System.IO.Path]::GetFileName($out))
     try {
         $ProgressPreference='SilentlyContinue'
         Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
@@ -1034,7 +735,7 @@ function Download-File([string]$url,[string]$out,[string]$logKey) {
 function Copy-StagingToRoot([string]$SourceRoot) {
     $files = Get-ChildItem -Path $SourceRoot -Recurse -File
     if (-not $files -or $files.Count -eq 0) {
-        Log-Error ([string]::Format((T 'LogMySWError'),'ZIP extracted no files'))
+        Log-ErrorT 'LogMySWError' @((TK 'ErrZipNoFiles'))
         return $false
     }
     try {
@@ -1048,7 +749,7 @@ function Copy-StagingToRoot([string]$SourceRoot) {
         }
         return $true
     } catch {
-        Log-Error ([string]::Format((T 'LogMySWError'),$_.Exception.Message))
+        Log-ErrorT 'LogMySWError' @($_.Exception.Message)
         return $false
     }
 }
@@ -1073,15 +774,18 @@ function Invoke-CleanInstall {
         # 1. Snapshot current JSON before touching anything
         $oldJson = Get-InstalledVersions
 
-        # 2. Back up tools\*.json (user configs) to _temp_installer\_tools_backup
+        # 2. Back up user files to _temp_installer\_tools_backup: tools\**\*.json, tools\user\results\*.txt
+        #    and the GitHub token (data\.github-token.txt)
         $toolsDir         = Join-Path $script:SD 'tools'
         $toolsBackup      = Join-Path $script:TempDir '_tools_backup'
         $toolsBackupCount = 0
         if (Test-Path $toolsDir) {
             if (Test-Path $toolsBackup) { Remove-Item -Recurse -Force $toolsBackup -ErrorAction SilentlyContinue }
             New-Item -ItemType Directory -Path $toolsBackup -Force | Out-Null
-            $jsonFiles = Get-ChildItem -Path $toolsDir -Recurse -Filter '*.json' -File
-            foreach ($jf in $jsonFiles) {
+            $userFiles = @(Get-ChildItem -Path $toolsDir -Recurse -Filter '*.json' -File)
+            $reportsDir = Join-Path $toolsDir 'user\results'
+            if (Test-Path $reportsDir) { $userFiles += @(Get-ChildItem -Path $reportsDir -Filter '*.txt' -File) }
+            foreach ($jf in $userFiles) {
                 $rel = $jf.FullName.Substring($toolsDir.Length).TrimStart('\','/')
                 $dest = Join-Path $toolsBackup $rel
                 $destDir = Split-Path -Parent $dest
@@ -1090,8 +794,14 @@ function Invoke-CleanInstall {
                 $toolsBackupCount++
             }
             if ($toolsBackupCount -gt 0) {
-                Log-Info ([string]::Format((T 'CleanInstallLogToolsBackup'), $toolsBackupCount))
+                Log-InfoT 'CleanInstallLogToolsBackup' @($toolsBackupCount)
             }
+        }
+
+        $tokenBackup = Join-Path $script:TempDir '_github-token.bak'
+        if (Test-Path $script:GitHubTokenFile) {
+            Ensure-TempDir
+            Copy-Item -LiteralPath $script:GitHubTokenFile -Destination $tokenBackup -Force
         }
 
         # 3. Write merged JSON into staging (before the move)
@@ -1102,12 +812,7 @@ function Invoke-CleanInstall {
             mpvsw      = $NewVersion
             tools      = $(if ($oldJson.tools) { $oldJson.tools } else { '' })
         }
-        $stagingData = Join-Path $StagingRoot 'data'
-        if (-not (Test-Path $stagingData)) {
-            New-Item -ItemType Directory -Path $stagingData -Force | Out-Null
-        }
-        $merged | ConvertTo-Json -Depth 4 |
-            Set-Content (Join-Path $stagingData '.installed-versions.json') -Encoding UTF8 -Force
+        Write-VersionFile $merged (Join-Path $StagingRoot 'data\.installed-versions.json')
 
         # 4. Prepare OLDMSC (fixed name). Wipe the previous one so it always
         #    holds exactly the state that existed before this clean install.
@@ -1131,22 +836,22 @@ function Invoke-CleanInstall {
                 Move-Item -LiteralPath $it.FullName -Destination $oldDir -Force -ErrorAction Stop
                 $moved++
             } catch {
-                Log-Warn ([string]::Format((T 'CleanInstallLogFailed'), $it.Name, $_.Exception.Message))
+                Log-WarnT 'CleanInstallLogFailed' @($it.Name, $_.Exception.Message)
             }
         }
         if ($moved -eq 0) {
-            Log-Info (T 'CleanInstallLogNothing')
+            Log-InfoT 'CleanInstallLogNothing'
         } else {
-            Log-OK ([string]::Format((T 'CleanInstallLogMoved'), $moved, 'OLDMSC'))
+            Log-OKT 'CleanInstallLogMoved' @($moved, 'OLDMSC')
         }
 
         # 6. Copy staging -> root
         if (-not (Copy-StagingToRoot $StagingRoot)) {
-            Log-Error ([string]::Format((T 'CleanInstallLogError'), 'copy from staging failed'))
+            Log-ErrorT 'CleanInstallLogError' @((TK 'ErrCopyStagingFailed'))
             return $null
         }
 
-        # 7. Restore tools\*.json
+        # 7. Restore the files backed up in step 2
         if ($toolsBackupCount -gt 0 -and (Test-Path $toolsBackup)) {
             $restored = 0
             $newToolsDir = Join-Path $script:SD 'tools'
@@ -1163,16 +868,25 @@ function Invoke-CleanInstall {
                     Copy-Item -LiteralPath $bf.FullName -Destination $dest -Force -ErrorAction Stop
                     $restored++
                 } catch {
-                    Log-Warn ("[Clean] Could not restore {0}: {1}" -f $rel, $_.Exception.Message)
+                    Log-WarnT 'CleanInstallLogRestoreFailed' @($rel, $_.Exception.Message)
                 }
             }
-            Log-OK ([string]::Format((T 'CleanInstallLogToolsRestore'), $restored))
+            Log-OKT 'CleanInstallLogToolsRestore' @($restored)
         }
 
-        Log-OK ([string]::Format((T 'CleanInstallLogDone'), 'OLDMSC'))
+        if (Test-Path $tokenBackup) {
+            try {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $script:GitHubTokenFile) -Force | Out-Null
+                Copy-Item -LiteralPath $tokenBackup -Destination $script:GitHubTokenFile -Force -ErrorAction Stop
+            } catch {
+                Log-WarnT 'CleanInstallLogRestoreFailed' @('data\.github-token.txt', $_.Exception.Message)
+            }
+        }
+
+        Log-OKT 'CleanInstallLogDone' @('OLDMSC')
         return $oldDir
     } catch {
-        Log-Error ([string]::Format((T 'CleanInstallLogError'), $_.Exception.Message))
+        Log-ErrorT 'CleanInstallLogError' @($_.Exception.Message)
         return $null
     }
 }
@@ -1181,17 +895,17 @@ function Invoke-CleanInstall {
 #  INSTALLATION FUNCTIONS
 # ============================================================
 function Do-InstallFFmpeg([bool]$force) {
-    Log-Info (T 'LogCheckingFF')
+    Log-InfoT 'LogCheckingFF'
     $installed = (Get-InstalledVersions).ffmpeg
     $remoteVer, $asset = Get-FFmpegLatest
     if (-not $asset -or -not $remoteVer) {
-        if ($script:GitHubRateLimited) { Log-Warn (T 'LogRateLimit') }
-        Log-Error (T 'LogFFNotFound')
+        if ($script:GitHubRateLimited) { Log-WarnT 'LogRateLimit' }
+        Log-ErrorT 'LogFFNotFound'
         return $false
     }
     $state = Get-VersionState $installed $remoteVer
     if (-not $force -and $installed -and ($state -eq 'latest' -or $state -eq 'newer')) {
-        Log-OK ([string]::Format((T 'LogFFUpToDate'),$installed))
+        Log-OKT 'LogFFUpToDate' @($installed)
         $script:CheckedFFAvailable = $remoteVer
         Refresh-VersionLabels
         return $true
@@ -1201,43 +915,44 @@ function Do-InstallFFmpeg([bool]$force) {
     $extPath  = Join-Path $script:TempDir 'ffmpeg_extracted'
     if (Test-Path $extPath) { Remove-Item -Recurse -Force $extPath -ErrorAction SilentlyContinue }
     if (-not (Download-File $asset.browser_download_url $archPath 'LogFFDownload')) { return $false }
-    Log-Info (T 'LogFFExtracting')
+    Log-InfoT 'LogFFExtracting'
     if (Expand-Archive7z $archPath $extPath) {
         $fe = Get-ChildItem -Path $extPath -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
         $fp = Get-ChildItem -Path $extPath -Recurse -Filter 'ffplay.exe' | Select-Object -First 1
         if ($fe -and $fp) {
             Copy-Item $fe.FullName -Destination (Join-Path $script:SD 'ffmpeg.exe') -Force
             Copy-Item $fp.FullName -Destination (Join-Path $script:SD 'ffplay.exe') -Force
-            Save-InstalledVersions -ffmpeg $remoteVer
+            try { Save-InstalledVersions -ffmpeg $remoteVer }
+            catch { Log-ErrorT 'LogFFError' @($_.Exception.Message); return $false }
             $script:CheckedFFAvailable = $remoteVer
-            Log-OK ([string]::Format((T 'LogFFDone'),$remoteVer))
+            Log-OKT 'LogFFDone' @($remoteVer)
             Refresh-VersionLabels
             return $true
         }
-        Log-Error (T 'LogFFNotFound')
+        Log-ErrorT 'LogFFNotFound'
         return $false
     }
-    Log-Error ([string]::Format((T 'LogFFError'),'Extraction failed'))
+    Log-ErrorT 'LogFFError' @((TK 'ErrExtractionFailed'))
     return $false
 }
 
 function Do-InstallMPV([string]$variant,[bool]$force) {
-    Log-Info (T 'LogCheckingMpv')
+    Log-InfoT 'LogCheckingMpv'
     $installed = (Get-InstalledVersions).mpv
     $r = Get-MpvLatestRelease
     if (-not $r) {
-        if ($script:GitHubRateLimited) { Log-Warn (T 'LogRateLimit') }
-        Log-Error ([string]::Format((T 'LogApiError'),'mpv','latest release unavailable'))
+        if ($script:GitHubRateLimited) { Log-WarnT 'LogRateLimit' }
+        Log-ErrorT 'LogApiError' @((TK 'NameMpv'), (TK 'ErrLatestUnavailable'))
         return $false
     }
     $remoteVer, $asset = Get-MpvVersionForVariant $variant
     if (-not $asset) {
-        Log-Error ([string]::Format((T 'LogMpvNotFound'),$variant))
+        Log-ErrorT 'LogMpvNotFound' @($variant)
         return $false
     }
     $state = Get-VersionState $installed $remoteVer
     if (-not $force -and $installed -and ($state -eq 'latest' -or $state -eq 'newer')) {
-        Log-OK ([string]::Format((T 'LogMpvUpToDate'),$installed))
+        Log-OKT 'LogMpvUpToDate' @($installed)
         $script:CheckedMpvAvailable = $remoteVer
         Refresh-VersionLabels
         return $true
@@ -1247,7 +962,7 @@ function Do-InstallMPV([string]$variant,[bool]$force) {
     $extPath  = Join-Path $script:TempDir 'mpv_extracted'
     if (Test-Path $extPath) { Remove-Item -Recurse -Force $extPath -ErrorAction SilentlyContinue }
     if (-not (Download-File $asset.browser_download_url $archPath 'LogMpvDownload')) { return $false }
-    Log-Info (T 'LogMpvExtracting')
+    Log-InfoT 'LogMpvExtracting'
     if (Expand-Archive7z $archPath $extPath) {
         $exe = Get-ChildItem -Path $extPath -Recurse -File | Where-Object { $_.Name -ieq 'mpv.exe' } | Select-Object -First 1
         if (-not $exe) {
@@ -1258,41 +973,42 @@ function Do-InstallMPV([string]$variant,[bool]$force) {
             }
         }
         if (-not $exe) {
-            Log-Error ([string]::Format((T 'LogMpvError'),'mpv.exe not found'))
+            Log-ErrorT 'LogMpvError' @((TK 'ErrMpvExeNotFound'))
             return $false
         }
         Copy-Item $exe.FullName -Destination (Join-Path $script:SD 'mpv.exe') -Force
-        Save-InstalledVersions -mpv $remoteVer -mpvVariant $variant
+        try { Save-InstalledVersions -mpv $remoteVer -mpvVariant $variant }
+        catch { Log-ErrorT 'LogMpvError' @($_.Exception.Message); return $false }
         $script:CheckedMpvAvailable = $remoteVer
-        Log-OK ([string]::Format((T 'LogMpvDone'),$remoteVer,$variant))
+        Log-OKT 'LogMpvDone' @($remoteVer, $variant)
         Refresh-VersionLabels
         return $true
     }
-    Log-Error ([string]::Format((T 'LogMpvError'),'Extraction failed'))
+    Log-ErrorT 'LogMpvError' @((TK 'ErrExtractionFailed'))
     return $false
 }
 
 function Do-InstallMySW([bool]$force) {
-    Log-Info (T 'LogCheckingMySW')
+    Log-InfoT 'LogCheckingMySW'
     [void](Sync-MpvSwVersionFromOffline)
     $installed = (Get-InstalledVersions).mpvsw
     $r = Get-MyLatestRelease
     if (-not $r) {
-        if ($script:GitHubRateLimited) { Log-Warn (T 'LogRateLimit') }
-        Log-Error ([string]::Format((T 'LogApiError'),'MPV-SW-Capture','latest release unavailable'))
+        if ($script:GitHubRateLimited) { Log-WarnT 'LogRateLimit' }
+        Log-ErrorT 'LogApiError' @((TK 'AppTitle'), (TK 'ErrLatestUnavailable'))
         return $false
     }
     $remoteVer = $r.tag_name
     $state = Get-VersionState $installed $remoteVer
     if (-not $force -and $installed -and ($state -eq 'latest' -or $state -eq 'newer')) {
-        Log-OK ([string]::Format((T 'LogMySWUpToDate'),$installed))
+        Log-OKT 'LogMySWUpToDate' @($installed)
         $script:CheckedMyAvailable = $remoteVer
         Refresh-VersionLabels
         return $true
     }
     $asset = $r.assets | Where-Object { $_.name -match '\.zip$' } | Select-Object -First 1
     if (-not $asset) {
-        Log-Error (T 'LogMySWNotFound')
+        Log-ErrorT 'LogMySWNotFound'
         return $false
     }
     Ensure-TempDir
@@ -1300,7 +1016,7 @@ function Do-InstallMySW([bool]$force) {
     $extPath = Join-Path $script:TempDir 'mpvsw_extracted'
     if (Test-Path $extPath) { Remove-Item -Recurse -Force $extPath -ErrorAction SilentlyContinue }
     if (-not (Download-File $asset.browser_download_url $zipPath 'LogMySWDownload')) { return $false }
-    Log-Info (T 'LogMySWExtracting')
+    Log-InfoT 'LogMySWExtracting'
     if (Expand-ArchiveZip $zipPath $extPath) {
         # Detect whether the ZIP wraps its payload in a single root folder
         $items       = Get-ChildItem -Path $extPath -Force
@@ -1309,32 +1025,33 @@ function Do-InstallMySW([bool]$force) {
         $sourceRoot  = $extPath
         if ($directories.Count -eq 1 -and $files.Count -eq 0) {
             $sourceRoot = $directories[0].FullName
-            Log-Info "[Extract] ZIP contains a root folder: $($directories[0].Name). Extracting its contents."
+            Log-InfoT 'LogExtractRootFolder' @($directories[0].Name)
         } else {
-            Log-Info "[Extract] ZIP contains files directly in root. Extracting from root."
+            Log-InfoT 'LogExtractRootFiles'
         }
 
         # --- Clean install branch ---
-        $cleanWanted = $script:chkCleanInstall -and $script:chkCleanInstall.Checked -and $installed
+        $cleanWanted = ($script:chkCleanInstall.IsChecked -eq $true) -and $installed
         if ($cleanWanted -and ($state -eq 'outdated' -or $force)) {
-            Log-Info "[Clean] Clean install requested. Starting staged swap."
+            Log-InfoT 'LogCleanRequested'
             $oldDir = Invoke-CleanInstall -StagingRoot $sourceRoot -NewVersion $remoteVer
             if ($oldDir) {
                 $script:CheckedMyAvailable = $remoteVer
                 $script:CleanInstallDone   = $oldDir
                 return $true
             }
-            Log-Warn "[Clean] Clean install failed. Falling back to normal install."
+            Log-WarnT 'LogCleanFallback'
         }
 
         if (-not (Copy-StagingToRoot $sourceRoot)) { return $false }
-        Save-InstalledVersions -mpvsw $remoteVer
+        try { Save-InstalledVersions -mpvsw $remoteVer }
+        catch { Log-ErrorT 'LogMySWError' @($_.Exception.Message); return $false }
         $script:CheckedMyAvailable = $remoteVer
-        Log-OK ([string]::Format((T 'LogMySWDone'),$remoteVer))
+        Log-OKT 'LogMySWDone' @($remoteVer)
         Refresh-VersionLabels
         return $true
     }
-    Log-Error ([string]::Format((T 'LogMySWError'),'Extraction failed'))
+    Log-ErrorT 'LogMySWError' @((TK 'ErrExtractionFailed'))
     return $false
 }
 
@@ -1342,18 +1059,18 @@ function Do-InstallMySW([bool]$force) {
 #  EXTRA TOOLS INSTALLATION (WITH VERSION CHECK)
 # ============================================================
 function Do-InstallExtraTools([bool]$force) {
-    Log-Info (T 'ExtraToolsLogInstall')
+    Log-InfoT 'ExtraToolsLogInstall'
 
     $r = Get-MyLatestRelease
     if (-not $r) {
-        if ($script:GitHubRateLimited) { Log-Warn (T 'LogRateLimit') }
-        Log-Error ([string]::Format((T 'LogApiError'), 'MPV-SW-Capture', 'latest release unavailable'))
+        if ($script:GitHubRateLimited) { Log-WarnT 'LogRateLimit' }
+        Log-ErrorT 'LogApiError' @((TK 'AppTitle'), (TK 'ErrLatestUnavailable'))
         return $false
     }
 
     $asset = $r.assets | Where-Object { $_.name -like $script:ExtraToolsZipPattern } | Select-Object -First 1
     if (-not $asset) {
-        Log-Error (T 'ExtraToolsNotFound')
+        Log-ErrorT 'ExtraToolsNotFound'
         return $false
     }
 
@@ -1367,7 +1084,7 @@ function Do-InstallExtraTools([bool]$force) {
     $json = Get-InstalledVersions
     $installedVer = $json.tools
     if (-not $force -and $installedVer -and $installedVer -eq $remoteVer) {
-        Log-OK (T 'ExtraToolsAlreadyInstalled')
+        Log-OKT 'ExtraToolsAlreadyInstalled'
         return $true
     }
 
@@ -1375,8 +1092,8 @@ function Do-InstallExtraTools([bool]$force) {
     $zipPath = Join-Path $script:TempDir $asset.name
     $extPath = Join-Path $script:TempDir 'extratools_extracted'
     if (Test-Path $extPath) { Remove-Item -Recurse -Force $extPath -ErrorAction SilentlyContinue }
-    if (-not (Download-File $asset.browser_download_url $zipPath 'LogMySWDownload')) { return $false }
-    Log-Info (T 'LogMySWExtracting')
+    if (-not (Download-File $asset.browser_download_url $zipPath 'ExtraToolsLogDownload')) { return $false }
+    Log-InfoT 'ExtraToolsLogExtracting'
     if (Expand-ArchiveZip $zipPath $extPath) {
         $items       = Get-ChildItem -Path $extPath -Force
         $directories = $items | Where-Object { $_.PSIsContainer }
@@ -1384,14 +1101,14 @@ function Do-InstallExtraTools([bool]$force) {
         $sourceRoot  = $extPath
         if ($directories.Count -eq 1 -and $files.Count -eq 0) {
             $sourceRoot = $directories[0].FullName
-            Log-Info "[Extract] Extra Tools ZIP contains a root folder: $($directories[0].Name). Extracting its contents."
+            Log-InfoT 'LogExtraExtractRootFolder' @($directories[0].Name)
         } else {
-            Log-Info "[Extract] Extra Tools ZIP contains files directly in root. Extracting from root."
+            Log-InfoT 'LogExtraExtractRootFiles'
         }
 
         $allFiles = Get-ChildItem -Path $sourceRoot -Recurse -File
         if (-not $allFiles -or $allFiles.Count -eq 0) {
-            Log-Error ([string]::Format((T 'ExtraToolsLogError'), 'ZIP contains no files'))
+            Log-ErrorT 'ExtraToolsLogError' @((TK 'ErrZipNoFilesTools'))
             return $false
         }
 
@@ -1408,14 +1125,15 @@ function Do-InstallExtraTools([bool]$force) {
         }
 
         if ($copied -gt 0) {
-            Save-InstalledVersions -tools $remoteVer
-            Log-OK (T 'ExtraToolsInstalled')
+            try { Save-InstalledVersions -tools $remoteVer }
+            catch { Log-ErrorT 'ExtraToolsLogError' @($_.Exception.Message); return $false }
+            Log-OKT 'ExtraToolsInstalled'
             return $true
         }
-        Log-Warn "[ExtraTools] No files were copied."
+        Log-WarnT 'ExtraToolsLogNoFiles'
         return $false
     }
-    Log-Error ([string]::Format((T 'ExtraToolsLogError'), 'Extraction failed'))
+    Log-ErrorT 'ExtraToolsLogError' @((TK 'ErrExtractionFailed'))
     return $false
 }
 
@@ -1475,401 +1193,814 @@ function Get-FFmpegDisplayVersion([string]$v) {
     return $v
 }
 
-function Refresh-SummaryCard {
-    $v = Get-InstalledVersions
-    if ($null -eq $script:lS4Body) { return }
-    $script:lS4Body.Clear()
-    $myOff = Get-MpvSwOfflineVersion
+# ============================================================
+#  WPF WINDOW
+# ============================================================
+$stylesXaml = @'
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="#26231A"/>
+      <Setter Property="BorderBrush" Value="#FBBF24"/>
+      <Setter Property="BorderThickness" Value="0,3,0,0"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="16,12,16,14"/>
+    </Style>
 
+    <Style x:Key="BtnPrimary" TargetType="Button">
+      <Setter Property="Background" Value="#FBBF24"/>
+      <Setter Property="Foreground" Value="#12110E"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.9"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnSecondary" TargetType="Button">
+      <Setter Property="Foreground" Value="#FBBF24"/>
+      <Setter Property="Background" Value="#1C1A14"/>
+      <Setter Property="BorderBrush" Value="#FBBF24"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8">
+              <Grid>
+                <Border x:Name="hv" Background="#FFFFFF" Opacity="0" CornerRadius="7" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hv" Property="Opacity" Value="0.10"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="hv" Property="Opacity" Value="0.20"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnManual" TargetType="Button" BasedOn="{StaticResource BtnSecondary}">
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="Background" Value="#2D261A"/>
+      <Setter Property="BorderBrush" Value="#FB923C"/>
+    </Style>
+
+    <Style x:Key="BtnGhost" TargetType="Button">
+      <Setter Property="Foreground" Value="#8C826E"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#26231A"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnGhostClose" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter x:Name="cp" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#FF6464"/>
+                <Setter TargetName="cp" Property="TextElement.Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#E6E1D2"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="box" Width="14" Height="14" Background="#1C1A14" BorderBrush="#8C826E" BorderThickness="1" CornerRadius="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                <Ellipse x:Name="check" Width="6" Height="6" Fill="#FBBF24" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="box" Property="BorderBrush" Value="#FBBF24"/>
+                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#E6E1D2"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="box" Width="15" Height="15" Background="#1C1A14" BorderBrush="#8C826E" BorderThickness="1" CornerRadius="4" Margin="0,0,7,0" VerticalAlignment="Center">
+                <Path x:Name="check" Data="M3,7.5 L6,10.5 L11.5,4" Stroke="#FBBF24" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="box" Property="BorderBrush" Value="#FBBF24"/>
+                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border Background="#4D4636" CornerRadius="4" Margin="2,0,2,0"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+'@
+
+$xamlMain = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Name="win" Title="" Width="1160" Height="800"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True">
+  <Window.Resources>
+__STYLES__
+  </Window.Resources>
+
+  <Grid>
+    <Border CornerRadius="16" Background="#12110E" BorderBrush="#26231A" BorderThickness="1">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="46"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title bar -->
+        <Grid x:Name="titleBar" Grid.Row="0" Background="Transparent">
+          <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+            <Border x:Name="icoBadge" Width="18" Height="18" CornerRadius="5" Margin="0,0,10,0">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                  <GradientStop Color="#FBBF24" Offset="0"/>
+                  <GradientStop Color="#FB923C" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <Image x:Name="icoImg" Width="18" Height="18" Margin="0,0,10,0" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock x:Name="lTitleBar" FontSize="12" FontWeight="SemiBold" Foreground="#8C826E" VerticalAlignment="Center"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+            <Button x:Name="btnLang" Style="{StaticResource BtnGhost}" Foreground="#FBBF24" Width="46" Height="28" FontSize="11.5" FontWeight="Bold" Margin="0,0,8,0"/>
+            <Button x:Name="btnMin" Style="{StaticResource BtnGhost}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE921;"/>
+            <Button x:Name="btnX" Style="{StaticResource BtnGhostClose}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE8BB;"/>
+          </StackPanel>
+        </Grid>
+
+        <!-- Content -->
+        <Grid Grid.Row="1" Margin="20,0,20,20">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+
+          <!-- Header -->
+          <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock x:Name="lAppTitle" FontSize="26" FontWeight="Bold" Foreground="#FBBF24"/>
+            <TextBlock x:Name="lAppSub" FontSize="12.5" Foreground="#8C826E" Margin="0,2,0,0"/>
+            <TextBlock x:Name="lHeaderNote" FontSize="11" Foreground="#FB923C" Margin="0,3,0,0"/>
+          </StackPanel>
+
+          <!-- Cards -->
+          <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="16"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="14"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="14"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Card 1: ffmpeg + ffplay -->
+            <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="lS1Title" Grid.ColumnSpan="2" FontSize="13" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,4"/>
+                <TextBlock x:Name="lFF_Desc" Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,14,0">
+                  <TextBlock x:Name="lFF_Inst" FontSize="12" FontWeight="Bold" Foreground="#DCC882" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                  <TextBlock x:Name="lFF_Avail" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="lFF_Result" FontSize="11" FontWeight="Bold" Foreground="#E6E1D2" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Grid.Column="1" Width="180">
+                  <Button x:Name="btnFF_C" Style="{StaticResource BtnSecondary}" Height="28" FontSize="11" Margin="0,0,0,6"/>
+                  <Button x:Name="btnFF_I" Style="{StaticResource BtnPrimary}" Background="#FBBF24" Height="32" FontSize="12" Margin="0,0,0,6"/>
+                  <Button x:Name="btnFF_M" Style="{StaticResource BtnManual}" Height="28" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,10,0,0">
+                  <TextBlock x:Name="lFFMode" FontSize="11" FontWeight="Bold" Foreground="#8C826E" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                  <RadioButton x:Name="rbFFStable" GroupName="FFMode" IsChecked="True" FontWeight="SemiBold" Margin="0,0,16,0"/>
+                  <RadioButton x:Name="rbFFDaily" GroupName="FFMode" FontWeight="SemiBold"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Card 2: mpv -->
+            <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource Card}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="lS2Title" Grid.ColumnSpan="2" FontSize="13" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,4"/>
+                <TextBlock x:Name="lMpv_Desc" Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,14,0">
+                  <TextBlock x:Name="lMpv_Inst" FontSize="12" FontWeight="Bold" Foreground="#DCC882" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                  <TextBlock x:Name="lMpv_Avail" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="lMpv_Result" FontSize="11" FontWeight="Bold" Foreground="#E6E1D2" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Grid.Column="1" Width="180">
+                  <Button x:Name="btnMpv_C" Style="{StaticResource BtnSecondary}" Height="28" FontSize="11" Margin="0,0,0,6"/>
+                  <Button x:Name="btnMpv_I" Style="{StaticResource BtnPrimary}" Background="#FBBF24" Height="32" FontSize="12" Margin="0,0,0,6"/>
+                  <Button x:Name="btnMpv_M" Style="{StaticResource BtnManual}" Height="28" FontSize="11"/>
+                </StackPanel>
+                <WrapPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,10,0,0">
+                  <TextBlock x:Name="lVarLbl" FontSize="11" FontWeight="Bold" Foreground="#8C826E" VerticalAlignment="Center" Margin="0,0,10,4"/>
+                  <RadioButton x:Name="rbV1" GroupName="MpvVariant" IsChecked="True" Margin="0,0,14,4"/>
+                  <RadioButton x:Name="rbV2" GroupName="MpvVariant" Margin="0,0,14,4"/>
+                  <RadioButton x:Name="rbV3" GroupName="MpvVariant" Margin="0,0,0,4"/>
+                </WrapPanel>
+              </Grid>
+            </Border>
+
+            <!-- Card 3: MPV-SW-Capture + clean install + extra tools -->
+            <Border Grid.Row="2" Grid.Column="0" Style="{StaticResource Card}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="lS3Title" Grid.ColumnSpan="2" FontSize="13" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,4"/>
+                <TextBlock x:Name="lMySW_Desc" Grid.Row="1" Grid.ColumnSpan="2" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,14,0">
+                  <TextBlock x:Name="lMySW_Inst" FontSize="12" FontWeight="Bold" Foreground="#DCC882" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                  <TextBlock x:Name="lMySW_Avail" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="lMySW_Result" FontSize="11" FontWeight="Bold" Foreground="#E6E1D2" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Grid.Column="1" Width="180">
+                  <Button x:Name="btnMySW_C" Style="{StaticResource BtnSecondary}" Height="28" FontSize="11" Margin="0,0,0,6"/>
+                  <Button x:Name="btnMySW_I" Style="{StaticResource BtnPrimary}" Background="#FBBF24" Height="32" FontSize="12" Margin="0,0,0,6"/>
+                  <Button x:Name="btnMySW_M" Style="{StaticResource BtnManual}" Height="28" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                  <CheckBox x:Name="chkCleanInstall" IsChecked="True" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                  <TextBlock x:Name="lExtraToolsTitle" FontSize="12" FontWeight="Bold" Foreground="#4ADE80" Margin="0,0,0,6"/>
+                  <Button x:Name="btnExtraInstall" Style="{StaticResource BtnPrimary}" Background="#4ADE80" Height="32" MinWidth="220" HorizontalAlignment="Left" FontSize="12" Padding="14,0" Margin="0,0,0,8"/>
+                  <CheckBox x:Name="chkExtraWithAll" IsChecked="True"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Card 4: installed versions + log -->
+            <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="lS4Title" Grid.Row="0" FontSize="13" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,4"/>
+                <TextBlock x:Name="lS4Lbl" Grid.Row="1" FontSize="11" Foreground="#8C826E" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <RichTextBox x:Name="rtbSummary" Grid.Row="2" Height="98" Background="Transparent" BorderThickness="0" IsReadOnly="True" Foreground="#FBBF24" FontFamily="Consolas" FontSize="11" Padding="0" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8">
+                  <RichTextBox.Resources>
+                    <Style TargetType="Paragraph"><Setter Property="Margin" Value="0"/></Style>
+                  </RichTextBox.Resources>
+                </RichTextBox>
+                <TextBlock x:Name="lLogLbl" Grid.Row="3" FontSize="11" FontWeight="Bold" Foreground="#8C826E" Margin="0,0,0,4"/>
+                <Border Grid.Row="4" Background="#16140F" CornerRadius="6" Padding="4" MinHeight="70">
+                  <RichTextBox x:Name="rtbLog" Background="Transparent" BorderThickness="0" IsReadOnly="True" Foreground="#E6E1D2" FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <RichTextBox.Resources>
+                      <Style TargetType="Paragraph"><Setter Property="Margin" Value="0,0,0,2"/></Style>
+                    </RichTextBox.Resources>
+                  </RichTextBox>
+                </Border>
+              </Grid>
+            </Border>
+
+            <!-- Card 5: actions -->
+            <Border Grid.Row="4" Grid.Column="0" Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock x:Name="lActTitle" FontSize="13" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,8"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1.3*"/>
+                    <ColumnDefinition Width="1.2*"/>
+                  </Grid.ColumnDefinitions>
+                  <Button x:Name="btnCheckAll" Grid.Column="0" Style="{StaticResource BtnSecondary}" Height="32" FontSize="12" Margin="0,0,8,0"/>
+                  <Button x:Name="btnUpdateAll" Grid.Column="1" Style="{StaticResource BtnPrimary}" Background="#4ADE80" Height="32" FontSize="12" Margin="0,0,8,0"/>
+                  <Button x:Name="btnForce" Grid.Column="2" Style="{StaticResource BtnSecondary}" Foreground="#FF6464" BorderBrush="#FF6464" Height="32" FontSize="12"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- Card 6: status -->
+            <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock x:Name="lStatusTitle" FontSize="13" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,8"/>
+                <TextBlock x:Name="lStatus" FontSize="12" Foreground="#8C826E" TextWrapping="Wrap" MinHeight="32"/>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
+'@
+
+$xaml = $xamlMain.Replace('__STYLES__', $stylesXaml)
+try {
+    $window = [System.Windows.Markup.XamlReader]::Parse($xaml)
+} catch {
+    [System.Windows.MessageBox]::Show((T 'MsgXamlError') + "`r`n" + $_.Exception.Message, (T 'MsgErrorTitle'), 'OK', 'Error') | Out-Null
+    exit 1
+}
+$script:window = $window
+
+# Find all controls (each one becomes a script-scope variable with the same name)
+$controlNames = @(
+    'titleBar','btnLang','btnMin','btnX','lTitleBar','icoBadge','icoImg',
+    'lAppTitle','lAppSub','lHeaderNote',
+    'lS1Title','lFF_Desc','lFF_Inst','lFF_Avail','lFF_Result','btnFF_C','btnFF_I','btnFF_M','lFFMode','rbFFStable','rbFFDaily',
+    'lS2Title','lMpv_Desc','lMpv_Inst','lMpv_Avail','lMpv_Result','btnMpv_C','btnMpv_I','btnMpv_M','lVarLbl','rbV1','rbV2','rbV3',
+    'lS3Title','lMySW_Desc','lMySW_Inst','lMySW_Avail','lMySW_Result','btnMySW_C','btnMySW_I','btnMySW_M',
+    'chkCleanInstall','lExtraToolsTitle','btnExtraInstall','chkExtraWithAll',
+    'lS4Title','lS4Lbl','rtbSummary','lLogLbl','rtbLog',
+    'lActTitle','btnCheckAll','btnUpdateAll','btnForce','lStatusTitle','lStatus'
+)
+foreach ($n in $controlNames) { Set-Variable -Name $n -Value $window.FindName($n) -Scope Script }
+
+# ============================================================
+#  WINDOW ICON (data\icon\installmsc.ico) + height fit
+# ============================================================
+$script:IconPath = $null
+foreach ($cand in @(
+    (Join-Path $script:RootDir 'data\icon\installmsc.ico'),
+    $(if ($PSScriptRoot) { Join-Path $PSScriptRoot '..\icon\installmsc.ico' }),
+    $(if ($PSScriptRoot) { Join-Path $PSScriptRoot 'icon\installmsc.ico' })
+)) {
+    if ($cand -and (Test-Path -LiteralPath $cand)) { $script:IconPath = (Resolve-Path -LiteralPath $cand).Path; break }
+}
+if ($script:IconPath) {
+    try {
+        # Load fully into memory so the file is not locked and works from any path
+        $icoBytes = [System.IO.File]::ReadAllBytes($script:IconPath)
+        $icoStream = New-Object System.IO.MemoryStream(,$icoBytes)
+        $icoDecoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder($icoStream, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+        $frames = @($icoDecoder.Frames)
+        if ($frames.Count -gt 0) {
+            # Taskbar / Alt-Tab icon (WPF picks the best frame size from the .ico)
+            $window.Icon = $frames[0]
+            # Title bar icon: smallest frame >= 36 px (18 DIP at 200%), else the largest one
+            $big = @($frames | Where-Object { $_.PixelWidth -ge 36 } | Sort-Object { $_.PixelWidth })
+            $pick = if ($big.Count -gt 0) { $big[0] } else { ($frames | Sort-Object { $_.PixelWidth } | Select-Object -Last 1) }
+            $icoImg.Source = $pick
+            $icoImg.Visibility = 'Visible'
+            $icoBadge.Visibility = 'Collapsed'
+        }
+    } catch { }
+}
+
+# Never bigger than the screen work area
+try {
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    if ($window.Height -gt ($wa.Height - 16)) { $window.Height = [math]::Max(600, $wa.Height - 16) }
+    if ($window.Width  -gt ($wa.Width  - 16)) { $window.Width  = [math]::Max(900, $wa.Width  - 16) }
+} catch { }
+
+# ============================================================
+#  LOGGING & STATUS (history keeps translation KEYS)
+# ============================================================
+$script:LogHistory = New-Object System.Collections.ArrayList
+$script:MaxLogEntries = 300
+
+function New-LogEntry {
+    param(
+        [ValidateSet('Translated','Raw')][string]$Type,
+        [string]$Key,
+        [object[]]$FmtArgs,
+        [string]$Text,
+        $Brush
+    )
+    $entry = [PSCustomObject]@{
+        Type    = $Type
+        Key     = $Key
+        FmtArgs = $FmtArgs
+        Text    = $Text
+        Brush   = $Brush
+    }
+    [void]$script:LogHistory.Add($entry)
+    while ($script:LogHistory.Count -gt $script:MaxLogEntries) {
+        $script:LogHistory.RemoveAt(0)
+    }
+    return $entry
+}
+
+function Get-LogEntryDisplayText {
+    param($Entry)
+    if ($Entry.Type -eq 'Translated' -and $Entry.Key) {
+        $t = T $Entry.Key
+        $fa = Resolve-FmtArgs $Entry.FmtArgs
+        if (($null -ne $fa) -and ($fa.Count -gt 0)) {
+            try { $t = [string]::Format($t, [object[]]$fa) } catch {}
+        }
+        return $t
+    }
+    return $Entry.Text
+}
+
+function Write-LogEntryToUi {
+    param($Entry)
+    try {
+        $displayText = Get-LogEntryDisplayText $Entry
+        $para = New-Object System.Windows.Documents.Paragraph
+        $run = New-Object System.Windows.Documents.Run -ArgumentList $displayText
+        $run.Foreground = if ($Entry.Brush) { $Entry.Brush } else { $script:TEXT }
+        $para.Inlines.Add($run) | Out-Null
+        $script:rtbLog.Document.Blocks.Add($para) | Out-Null
+    } catch {}
+}
+
+function Add-LogAndShow {
+    param($Entry)
+    Write-LogEntryToUi $Entry
+    while ($script:rtbLog.Document.Blocks.Count -gt $script:MaxLogEntries) {
+        $script:rtbLog.Document.Blocks.Remove($script:rtbLog.Document.Blocks.FirstBlock) | Out-Null
+    }
+    $script:rtbLog.ScrollToEnd()
+    Pump-Ui
+}
+
+# Clears the log box and redraws the whole history in the ACTIVE language
+function Refresh-LogDisplay {
+    try {
+        $script:rtbLog.Document.Blocks.Clear()
+        foreach ($entry in $script:LogHistory) { Write-LogEntryToUi $entry }
+        if ($script:rtbLog.Document.Blocks.Count -gt 0) { $script:rtbLog.ScrollToEnd() }
+        Pump-Ui
+    } catch {}
+}
+
+# Raw (fixed text, NOT translatable: only for system/exception messages)
+function Log-Info([string]$m)  { Add-LogAndShow (New-LogEntry -Type 'Raw' -Text $m -Brush $script:TEXT) }
+function Log-OK([string]$m)    { Add-LogAndShow (New-LogEntry -Type 'Raw' -Text $m -Brush $script:SUCCESS) }
+function Log-Warn([string]$m)  { Add-LogAndShow (New-LogEntry -Type 'Raw' -Text $m -Brush $script:NOTE_C) }
+function Log-Error([string]$m) { Add-LogAndShow (New-LogEntry -Type 'Raw' -Text $m -Brush $script:ERROR_C) }
+
+# Translatable (key + optional format arguments; an argument may be (TK 'Key') to be translated too)
+function Log-InfoT([string]$Key, [object[]]$FmtArgs)  { Add-LogAndShow (New-LogEntry -Type 'Translated' -Key $Key -FmtArgs $FmtArgs -Brush $script:TEXT) }
+function Log-OKT([string]$Key, [object[]]$FmtArgs)    { Add-LogAndShow (New-LogEntry -Type 'Translated' -Key $Key -FmtArgs $FmtArgs -Brush $script:SUCCESS) }
+function Log-WarnT([string]$Key, [object[]]$FmtArgs)  { Add-LogAndShow (New-LogEntry -Type 'Translated' -Key $Key -FmtArgs $FmtArgs -Brush $script:NOTE_C) }
+function Log-ErrorT([string]$Key, [object[]]$FmtArgs) { Add-LogAndShow (New-LogEntry -Type 'Translated' -Key $Key -FmtArgs $FmtArgs -Brush $script:ERROR_C) }
+
+# Status line also stores a KEY, so it is retranslated when the language changes
+$script:StatusKey   = 'StatusReady'
+$script:StatusBrush = $script:MUTED
+
+function Render-Status {
+    $script:lStatus.Text = T $script:StatusKey
+    $script:lStatus.Foreground = $script:StatusBrush
+}
+function Set-Status([string]$Key, $Brush) {
+    if ($script:GitHubRateLimited -and $Key -ne 'StatusRateLimitInline') {
+        $Key = 'StatusRateLimitInline'
+        $Brush = $script:NOTE_C
+    }
+    $script:StatusKey   = $Key
+    $script:StatusBrush = if ($Brush) { $Brush } else { $script:MUTED }
+    Render-Status
+    Pump-Ui
+}
+function Set-BlockedStatus {
+    $script:GitHubRateLimited = $true
+    $script:StatusKey   = 'StatusRateLimitInline'
+    $script:StatusBrush = $script:NOTE_C
+    Render-Status
+    Pump-Ui
+}
+function Set-ApiStatus([string]$Key, $Brush) {
+    if ($Key) {
+        $script:StatusKey   = $Key
+        $script:StatusBrush = if ($Brush) { $Brush } else { $script:MUTED }
+        Render-Status
+    }
+    Pump-Ui
+}
+
+function Show-Msg([string]$Text, [string]$Title, $Buttons = 'OK', $Icon = 'None') {
+    try { return [System.Windows.MessageBox]::Show($script:window, $Text, $Title, $Buttons, $Icon) }
+    catch { return [System.Windows.MessageBox]::Show($Text, $Title, $Buttons, $Icon) }
+}
+
+function Test-AllAvailUnknown {
+    return (-not ($script:CheckedFFAvailable -or $script:CheckedMpvAvailable -or $script:CheckedMyAvailable))
+}
+
+# ============================================================
+#  VERSION CARDS
+# ============================================================
+function Add-RtbLine {
+    param($Rtb, [string]$Text, $Brush)
+    $p = New-Object System.Windows.Documents.Paragraph
+    $p.Margin = [System.Windows.Thickness]::new(0)
+    $r = New-Object System.Windows.Documents.Run -ArgumentList $Text
+    $r.Foreground = $Brush
+    [void]$p.Inlines.Add($r)
+    [void]$Rtb.Document.Blocks.Add($p)
+}
+
+function Refresh-SummaryCard {
+    if ($null -eq $script:rtbSummary) { return }
+    $v = Get-InstalledVersions
+    $script:rtbSummary.Document.Blocks.Clear()
+    $myOff = Get-MpvSwOfflineVersion
+    $dash  = T 'ValueNone'
+
+    # Ver = '' when nothing is installed (so the state becomes 'missing'); Show = text to display
+    $myVer = if ($myOff) { $myOff } elseif ($v.mpvsw) { $v.mpvsw } else { '' }
     $items = @(
         @{
-            Name  = "ffmpeg"
-            Ver   = if ($v.ffmpeg) { $v.ffmpeg } else { "---" }
-            Show  = if ($v.ffmpeg) { Get-FFmpegDisplayVersion $v.ffmpeg } else { "---" }
+            Name  = (T 'NameFFmpeg')
+            Ver   = $(if ($v.ffmpeg) { $v.ffmpeg } else { '' })
+            Show  = $(if ($v.ffmpeg) { Get-FFmpegDisplayVersion $v.ffmpeg } else { $dash })
             Avail = $script:CheckedFFAvailable
         },
         @{
-            Name  = "mpv"
-            Ver   = if ($v.mpv) { $v.mpv } else { "---" }
-            Show  = if ($v.mpv) { "$($v.mpv) [$($v.mpvVariant)]" } else { "---" }
+            Name  = (T 'NameMpv')
+            Ver   = $(if ($v.mpv) { $v.mpv } else { '' })
+            Show  = $(if ($v.mpv) { "$($v.mpv) [$($v.mpvVariant)]" } else { $dash })
             Avail = $script:CheckedMpvAvailable
         },
         @{
-            Name  = "MPV-SW"
-            Ver   = if ($myOff) { $myOff } elseif ($v.mpvsw) { $v.mpvsw } else { "---" }
-            Show  = if ($myOff) { $myOff } elseif ($v.mpvsw) { $v.mpvsw } else { "---" }
+            Name  = (T 'NameMpvSw')
+            Ver   = $myVer
+            Show  = $(if ($myVer) { $myVer } else { $dash })
             Avail = $script:CheckedMyAvailable
         }
     )
 
     foreach ($it in $items) {
         if (-not $it.Avail) {
-            $icon = "-"
-            $lineColor = $script:MUTED
-            $msg = T "SumUnknown"
+            $icon = T 'IconUnknown'
+            $lineBrush = $script:MUTED
+            $msg = T 'SumUnknown'
         }
         else {
             $state = Get-VersionState $it.Ver $it.Avail
             switch ($state) {
-                "latest"   { $icon = T "IconLatest";  $lineColor = $script:SUCCESS; $msg = T "SumLatest" }
-                "outdated" { $icon = T "IconUpdate";  $lineColor = $script:NOTE_C;   $msg = T "SumOutdated" }
-                "newer"    { $icon = T "IconNewer";   $lineColor = $script:ACCENT3; $msg = T "SumNewer" }
-                default    { $icon = T "IconMissing"; $lineColor = $script:ERROR_C;  $msg = T "SumMissing" }
+                'latest'   { $icon = T 'IconLatest';  $lineBrush = $script:SUCCESS; $msg = T 'SumLatest' }
+                'outdated' { $icon = T 'IconUpdate';  $lineBrush = $script:NOTE_C;   $msg = T 'SumOutdated' }
+                'newer'    { $icon = T 'IconNewer';   $lineBrush = $script:ACCENT3;  $msg = T 'SumNewer' }
+                default    { $icon = T 'IconMissing'; $lineBrush = $script:ERROR_C;  $msg = T 'SumMissing' }
             }
         }
-
-        try {
-            $safeLineColor = if ($null -ne $lineColor -and -not $lineColor.IsEmpty) { $lineColor } else { $script:MUTED }
-        } catch {
-            $safeLineColor = $script:MUTED
-        }
-        if ($null -eq $safeLineColor) { $safeLineColor = [System.Drawing.Color]::White }
-        try {
-            $safeMuted = if ($null -ne $script:MUTED -and -not $script:MUTED.IsEmpty) { $script:MUTED } else { [System.Drawing.Color]::Silver }
-        } catch {
-            $safeMuted = [System.Drawing.Color]::Silver
-        }
-
-        try {
-            $script:lS4Body.SelectionColor = $safeLineColor
-            $script:lS4Body.AppendText(("{0} {1,-10} {2}`n" -f $icon, $it.Name, $it.Show))
-            $script:lS4Body.SelectionColor = $safeMuted
-            $script:lS4Body.AppendText(("   {0}`n" -f $msg))
-        } catch {
-            try {
-                $script:lS4Body.AppendText(("{0} {1,-10} {2}`n   {3}`n" -f $icon, $it.Name, $it.Show, $msg))
-            } catch {}
-        }
+        Add-RtbLine $script:rtbSummary ("{0} {1,-10} {2}" -f $icon, $it.Name, $it.Show) $lineBrush
+        Add-RtbLine $script:rtbSummary ("   {0}" -f $msg) $script:MUTED
     }
+    Pump-Ui
+}
 
-    [System.Windows.Forms.Application]::DoEvents()
+function Update-ButtonStates {
+    $v = Get-InstalledVersions
+    $ffState = Get-VersionState $v.ffmpeg $script:CheckedFFAvailable
+    if ($script:btnFF_I) { $script:btnFF_I.IsEnabled = (-not ($ffState -eq 'latest' -or $ffState -eq 'newer')) }
+
+    $mpvState = Get-VersionState $v.mpv $script:CheckedMpvAvailable
+    if ($script:btnMpv_I) { $script:btnMpv_I.IsEnabled = (-not ($mpvState -eq 'latest' -or $mpvState -eq 'newer')) }
+
+    $myState = Get-VersionState $v.mpvsw $script:CheckedMyAvailable
+    if ($script:btnMySW_I) { $script:btnMySW_I.IsEnabled = (-not ($myState -eq 'latest' -or $myState -eq 'newer')) }
+
+    # Clean install checkbox is only meaningful if something is already installed.
+    if ($script:chkCleanInstall) {
+        $hasInstalled = [bool]$v.mpvsw
+        $script:chkCleanInstall.IsEnabled = $hasInstalled
+        if (-not $hasInstalled) { $script:chkCleanInstall.IsChecked = $false }
+    }
 }
 
 function Refresh-VersionLabels {
     [void](Sync-OfflineInstalledVersions)
-    $v    = Get-InstalledVersions
-    $none = T "S1None"
+    $v     = Get-InstalledVersions
     $myOff = Get-MpvSwOfflineVersion
+    $unk   = T 'ValueUnknown'
+    $icoU  = T 'IconUnknown'
 
-    $ffRaw      = if ($v.ffmpeg) { Get-FFmpegDisplayVersion $v.ffmpeg } else { $none }
+    $ffRaw      = if ($v.ffmpeg) { Get-FFmpegDisplayVersion $v.ffmpeg } else { T 'S1None' }
     $ffInstTxt  = if ($ffRaw.Length -gt 36) { $ffRaw.Substring(0,34) + '..' } else { $ffRaw }
-    $mpvRaw     = if ($v.mpv) { $v.mpv } else { $none }
+    $mpvRaw     = if ($v.mpv) { $v.mpv } else { T 'S2None' }
     $mpvInstTxt = if ($mpvRaw.Length -gt 36) { $mpvRaw.Substring(0,34) + '..' } else { $mpvRaw }
-    $myRaw      = if ($myOff) { $myOff } elseif ($v.mpvsw) { $v.mpvsw } else { $none }
+    $myRaw      = if ($myOff) { $myOff } elseif ($v.mpvsw) { $v.mpvsw } else { T 'S3None' }
     $myInstTxt  = if ($myRaw.Length -gt 36) { $myRaw.Substring(0,34) + '..' } else { $myRaw }
 
-    $script:lFF_Inst.Text   = (T "S1Installed") + "  " + $ffInstTxt
-    $script:lMpv_Inst.Text  = (T "S2Installed") + "  " + $mpvInstTxt
-    $script:lMySW_Inst.Text = (T "S3Installed") + "  " + $myInstTxt
+    $script:lFF_Inst.Text   = (T 'S1Installed') + '  ' + $ffInstTxt
+    $script:lMpv_Inst.Text  = (T 'S2Installed') + '  ' + $mpvInstTxt
+    $script:lMySW_Inst.Text = (T 'S3Installed') + '  ' + $myInstTxt
 
-    $script:lFF_Avail.Text   = (T "S1Available") + "  " + $(if ($script:CheckedFFAvailable) { $script:CheckedFFAvailable } else { '?' })
-    $script:lMpv_Avail.Text  = (T "S2Available") + "  " + $(if ($script:CheckedMpvAvailable) { $script:CheckedMpvAvailable } else { '?' })
-    $script:lMySW_Avail.Text = (T "S3Available") + "  " + $(if ($script:CheckedMyAvailable) { $script:CheckedMyAvailable } else { '?' })
+    $script:lFF_Avail.Text   = (T 'S1Available') + '  ' + $(if ($script:CheckedFFAvailable)  { $script:CheckedFFAvailable }  else { $unk })
+    $script:lMpv_Avail.Text  = (T 'S2Available') + '  ' + $(if ($script:CheckedMpvAvailable) { $script:CheckedMpvAvailable } else { $unk })
+    $script:lMySW_Avail.Text = (T 'S3Available') + '  ' + $(if ($script:CheckedMyAvailable)  { $script:CheckedMyAvailable }  else { $unk })
 
-    $script:lFF_Result.Text = $(if ($script:CheckedFFAvailable) { (Get-ResultIcon $v.ffmpeg $script:CheckedFFAvailable) } else { '-' }) +
-        ' ' + (T "S1Result") + '  ' +
+    $script:lFF_Result.Text = $(if ($script:CheckedFFAvailable) { (Get-ResultIcon $v.ffmpeg $script:CheckedFFAvailable) } else { $icoU }) +
+        ' ' + (T 'S1Result') + '  ' +
         $(if ($script:CheckedFFAvailable) { (Get-ResultMessage $v.ffmpeg $script:CheckedFFAvailable) } else { (T 'ResUnknown') })
-    $script:lMpv_Result.Text = $(if ($script:CheckedMpvAvailable) { (Get-ResultIcon $v.mpv $script:CheckedMpvAvailable) } else { '-' }) +
-        ' ' + (T "S2Result") + '  ' +
+    $script:lMpv_Result.Text = $(if ($script:CheckedMpvAvailable) { (Get-ResultIcon $v.mpv $script:CheckedMpvAvailable) } else { $icoU }) +
+        ' ' + (T 'S2Result') + '  ' +
         $(if ($script:CheckedMpvAvailable) { (Get-ResultMessage $v.mpv $script:CheckedMpvAvailable) } else { (T 'ResUnknown') })
-    $script:lMySW_Result.Text = $(if ($script:CheckedMyAvailable) { (Get-ResultIcon $v.mpvsw $script:CheckedMyAvailable) } else { '-' }) +
-        ' ' + (T "S3Result") + '  ' +
+    $script:lMySW_Result.Text = $(if ($script:CheckedMyAvailable) { (Get-ResultIcon $v.mpvsw $script:CheckedMyAvailable) } else { $icoU }) +
+        ' ' + (T 'S3Result') + '  ' +
         $(if ($script:CheckedMyAvailable) { (Get-ResultMessage $v.mpvsw $script:CheckedMyAvailable) } else { (T 'ResUnknown') })
 
-    $script:lFF_Result.ForeColor   = $script:TEXT
-    $script:lMpv_Result.ForeColor  = $script:TEXT
-    $script:lMySW_Result.ForeColor = $script:TEXT
+    $script:lFF_Result.Foreground   = $script:TEXT
+    $script:lMpv_Result.Foreground  = $script:TEXT
+    $script:lMySW_Result.Foreground = $script:TEXT
 
-    $ffState = Get-VersionState $v.ffmpeg $script:CheckedFFAvailable
-    if ($script:btnFF_I) { $script:btnFF_I.Enabled = (-not ($ffState -eq 'latest' -or $ffState -eq 'newer')) }
-
-    $mpvState = Get-VersionState $v.mpv $script:CheckedMpvAvailable
-    if ($script:btnMpv_I) { $script:btnMpv_I.Enabled = (-not ($mpvState -eq 'latest' -or $mpvState -eq 'newer')) }
-
-    $myState = Get-VersionState $v.mpvsw $script:CheckedMyAvailable
-    if ($script:btnMySW_I) { $script:btnMySW_I.Enabled = (-not ($myState -eq 'latest' -or $myState -eq 'newer')) }
-
-    # Clean install checkbox is only meaningful if something is already installed.
-    if ($script:chkCleanInstall) {
-        $hasInstalled = [bool](Get-InstalledVersions).mpvsw
-        $script:chkCleanInstall.Enabled = $hasInstalled
-        if (-not $hasInstalled) { $script:chkCleanInstall.Checked = $false }
-    }
-
+    Update-ButtonStates
     Refresh-SummaryCard
 }
 
 function Refresh-InstalledNow {
     [void](Sync-OfflineInstalledVersions)
     Refresh-VersionLabels
-    if ($form) { $form.Refresh() }
-    [System.Windows.Forms.Application]::DoEvents()
+    Pump-Ui
 }
 
 function Run-WithLock([scriptblock]$action) {
     $btns = @($script:btnCheckAll,$script:btnUpdateAll,$script:btnForce,
               $script:btnFF_I,$script:btnMpv_I,$script:btnMySW_I,$script:btnExtraInstall)
-    foreach ($b in $btns) { $b.Enabled = $false }
+    foreach ($b in $btns) { $b.IsEnabled = $false }
     try {
         & $action
     } finally {
         Remove-TempDir
-        foreach ($b in $btns) { $b.Enabled = $true }
+        foreach ($b in $btns) { $b.IsEnabled = $true }
+        Update-ButtonStates
     }
 }
 
 # ============================================================
-#  FORM
+#  APPLY LANGUAGE (every visible text comes from STPAPP_<lang>.dat)
 # ============================================================
-$formW  = 1140; $formH  = 570; $headerH = 68
-$leftX  = 20;   $cardW  = 550; $colGap  = 16; $rightX = $leftX + $cardW + $colGap
-$row1Y  = 10;   $row2Y  = 190; $row3Y   = 405
-$cTopH  = 170;  $cMidH  = 205; $cBotH   = 85
+function Apply-Lang {
+    $window.Title    = T 'Title'
+    $lTitleBar.Text  = T 'Title'
+    $btnLang.Content = $script:CurrentLang.ToUpper()
 
-$form = New-Object System.Windows.Forms.Form
-try { $appIcon = Get-AppIcon; if ($appIcon) { $form.Icon = $appIcon } } catch {}
-$form.ShowInTaskbar    = $true
-$form.Text             = T 'Title'
-$form.ClientSize       = [System.Drawing.Size]::new($formW,$formH)
-$form.MinimumSize      = $form.Size
-$form.BackColor        = $script:BG
-$form.ForeColor        = $script:TEXT
-$form.FormBorderStyle  = 'FixedSingle'
-$form.MaximizeBox      = $false
-$form.StartPosition    = 'CenterScreen'
-$form.Font             = $FontSub
+    $lAppTitle.Text   = T 'AppTitle'
+    $lAppSub.Text     = T 'HeaderSub'
+    $lHeaderNote.Text = T 'HeaderNote'
 
-# --- Header ---
-$pHeader     = New-Pnl 0 0 $formW $headerH $script:SURFACE
-$lAppTitle   = New-Lbl "MPV-SW-Capture" 20 2 420 36 $FontTitle $script:ACCENT
-$lAppSub     = New-Lbl (T "HeaderSub")  22 36 520 18 $FontSub $script:MUTED
-$lHeaderNote = New-Lbl (T "HeaderNote") 560 38 560 18 $FontSmall $script:ACCENT3
-$lLangLbl    = New-Lbl (T "LangLabel")  930 10 90 18 $FontSmall $script:MUTED
+    $lS1Title.Text  = T 'S1Title'
+    $lFF_Desc.Text  = T 'S1Desc'
+    $btnFF_C.Content = T 'S1BtnCheck'
+    $btnFF_I.Content = T 'S1BtnInstall'
+    $btnFF_M.Content = T 'ManualBtn'
+    $lFFMode.Text    = T 'S1ModeLabel'
+    $rbFFStable.Content = T 'S1ModeStable'
+    $rbFFDaily.Content  = T 'S1ModeDaily'
 
-$btnEN = New-Object System.Windows.Forms.Button
-$btnEN.Text = "EN"; $btnEN.Location = [System.Drawing.Point]::new(1038,6)
-$btnEN.Size = [System.Drawing.Size]::new(44,26); Style-LangBtn $btnEN $true
+    $lS2Title.Text   = T 'S2Title'
+    $lMpv_Desc.Text  = T 'S2Desc'
+    $btnMpv_C.Content = T 'S2BtnCheck'
+    $btnMpv_I.Content = T 'S2BtnInstall'
+    $btnMpv_M.Content = T 'ManualBtn'
+    $lVarLbl.Text    = T 'S2VariantLbl'
+    $rbV1.Content = T 'S2V1'
+    $rbV2.Content = T 'S2V2'
+    $rbV3.Content = T 'S2V3'
 
-$btnES = New-Object System.Windows.Forms.Button
-$btnES.Text = "ES"; $btnES.Location = [System.Drawing.Point]::new(1086,6)
-$btnES.Size = [System.Drawing.Size]::new(44,26); Style-LangBtn $btnES $false
+    $lS3Title.Text    = T 'S3Title'
+    $lMySW_Desc.Text  = T 'S3Desc'
+    $btnMySW_C.Content = T 'S3BtnCheck'
+    $btnMySW_I.Content = T 'S3BtnInstall'
+    $btnMySW_M.Content = T 'ManualBtn'
+    $chkCleanInstall.Content = T 'CleanInstallCheckbox'
+    $lExtraToolsTitle.Text   = T 'ExtraToolsTitle'
+    $btnExtraInstall.Content = T 'ExtraToolsInstall'
+    $chkExtraWithAll.Content = T 'ExtraToolsCheckbox'
 
-$pHeader.Controls.AddRange(@($lAppTitle,$lAppSub,$lLangLbl,$btnEN,$btnES,$lHeaderNote))
-$form.Controls.Add($pHeader)
+    $lS4Title.Text = T 'S4Title'
+    $lS4Lbl.Text   = T 'S4Label'
+    $lLogLbl.Text  = T 'LogLbl'
 
-$pMain = New-Pnl 0 $headerH $formW ($formH-$headerH) $script:BG
-$form.Controls.Add($pMain)
+    $lActTitle.Text     = T 'ActionsTitle'
+    $btnCheckAll.Content  = T 'ActCheckAll'
+    $btnUpdateAll.Content = T 'ActUpdateAll'
+    $btnForce.Content     = T 'ActForce'
+    $lStatusTitle.Text  = T 'StatusLbl'
 
-# --- CARD 1: ffmpeg + ffplay ---
-$card1 = New-CardXY $pMain $leftX $row1Y $cardW $cTopH "S1Title"; $card1.Tag = "S1"
-$lFF_Desc = New-Lbl (T "S1Desc") 14 30 ($cardW-148) 16 $FontSmall $script:MUTED
-$card1.Controls.Add($lFF_Desc)
-$lFF_Inst = New-Lbl "" 14 52 ($cardW-204) 18 $FontBold $script:NOTE_C; $card1.Controls.Add($lFF_Inst)
-$script:lFF_Inst = $lFF_Inst
-$lFF_Avail = New-Lbl "" 14 72 340 18 $FontSmall $script:MUTED; $card1.Controls.Add($lFF_Avail)
-$script:lFF_Avail = $lFF_Avail
-$lFF_Result = New-Lbl "" 14 150 515 26 $FontBold $script:TEXT; $card1.Controls.Add($lFF_Result)
-$script:lFF_Result = $lFF_Result
+    # Status line: redrawn from its stored key (keeps the current state, just translated)
+    Render-Status
+    # Version labels + summary are rebuilt from the current state
+    Refresh-VersionLabels
+    # ACTIONS/LOG: clear and redraw the whole history in the new language
+    Refresh-LogDisplay
+}
 
-$btnFF_C = New-Object System.Windows.Forms.Button
-$btnFF_C.Text = T "S1BtnCheck"; $btnFF_C.Location = [System.Drawing.Point]::new(438,30)
-$btnFF_C.Size = [System.Drawing.Size]::new(94,28)
-Style-Btn $btnFF_C $script:SURFACE $script:ACCENT
-$btnFF_C.FlatAppearance.BorderSize = 1; $btnFF_C.FlatAppearance.BorderColor = $script:ACCENT
-$card1.Controls.Add($btnFF_C)
-
-$btnFF_I = New-Object System.Windows.Forms.Button
-$btnFF_I.Text = T "S1BtnInstall"; $btnFF_I.Location = [System.Drawing.Point]::new(360,60)
-$btnFF_I.Size = [System.Drawing.Size]::new(172,32); Style-Btn $btnFF_I $script:ACCENT $script:BG
-$card1.Controls.Add($btnFF_I); $script:btnFF_I = $btnFF_I
-
-$btnFF_M = New-Object System.Windows.Forms.Button
-$btnFF_M.Text = "MANUAL"; $btnFF_M.Location = [System.Drawing.Point]::new(438,95)
-$btnFF_M.Size = [System.Drawing.Size]::new(94,28)
-Style-ManualBtn $btnFF_M
-Set-ManualButtonVisibleText $btnFF_M "MANUAL"
-$card1.Controls.Add($btnFF_M); $script:btnFF_M = $btnFF_M
-
-$lFFMode = New-Lbl "Version:" 14 126 70 16 $FontBold $script:MUTED
-$card1.Controls.Add($lFFMode)
-
-$rbFFStable = New-RB "Stable"  90 126 110
-$rbFFDaily  = New-RB "Daily"  200 126 110
-$rbFFStable.ForeColor = $script:TEXT; $rbFFDaily.ForeColor = $script:TEXT
-$rbFFStable.Font = $FontBold;         $rbFFDaily.Font = $FontBold
-$rbFFStable.Checked = $true
-$card1.Controls.AddRange(@($rbFFStable,$rbFFDaily))
-$script:rbFFStable = $rbFFStable; $script:rbFFDaily = $rbFFDaily
-
-# --- CARD 2: mpv ---
-$card2 = New-CardXY $pMain $rightX $row1Y $cardW $cTopH "S2Title"; $card2.Tag = "S2"
-$lMpv_Desc = New-Lbl (T "S2Desc") 14 30 ($cardW-148) 16 $FontSmall $script:MUTED
-$card2.Controls.Add($lMpv_Desc)
-$lMpv_Inst = New-Lbl "" 14 52 ($cardW-204) 18 $FontBold $script:NOTE_C; $card2.Controls.Add($lMpv_Inst)
-$script:lMpv_Inst = $lMpv_Inst
-$lMpv_Avail = New-Lbl "" 14 72 340 18 $FontSmall $script:MUTED; $card2.Controls.Add($lMpv_Avail)
-$script:lMpv_Avail = $lMpv_Avail
-$lMpv_Result = New-Lbl "" 14 150 515 26 $FontBold $script:TEXT; $card2.Controls.Add($lMpv_Result)
-$script:lMpv_Result = $lMpv_Result
-
-$btnMpv_C = New-Object System.Windows.Forms.Button
-$btnMpv_C.Text = T "S2BtnCheck"; $btnMpv_C.Location = [System.Drawing.Point]::new(438,30)
-$btnMpv_C.Size = [System.Drawing.Size]::new(94,28)
-Style-Btn $btnMpv_C $script:SURFACE $script:ACCENT
-$btnMpv_C.FlatAppearance.BorderSize = 1; $btnMpv_C.FlatAppearance.BorderColor = $script:ACCENT
-$card2.Controls.Add($btnMpv_C)
-
-$btnMpv_I = New-Object System.Windows.Forms.Button
-$btnMpv_I.Text = T "S2BtnInstall"; $btnMpv_I.Location = [System.Drawing.Point]::new(360,60)
-$btnMpv_I.Size = [System.Drawing.Size]::new(172,32); Style-Btn $btnMpv_I $script:ACCENT $script:BG
-$card2.Controls.Add($btnMpv_I); $script:btnMpv_I = $btnMpv_I
-
-$btnMpv_M = New-Object System.Windows.Forms.Button
-$btnMpv_M.Text = "MANUAL"; $btnMpv_M.Location = [System.Drawing.Point]::new(438,95)
-$btnMpv_M.Size = [System.Drawing.Size]::new(94,28)
-Style-ManualBtn $btnMpv_M
-Set-ManualButtonVisibleText $btnMpv_M "MANUAL"
-$card2.Controls.Add($btnMpv_M); $script:btnMpv_M = $btnMpv_M
-
-$lVarLbl = New-Lbl (T "S2VariantLbl") 14 90 80 16 $FontBold $script:MUTED
-$card2.Controls.Add($lVarLbl)
-$rbV1 = New-RB (T "S2V1") 14 105 190
-$rbV2 = New-RB (T "S2V2") 190 124 360
-$rbV3 = New-RB (T "S2V3") 14 124 150
-$rbV1.Checked = $true
+# ============================================================
+#  INITIAL CONTROL STATE
+# ============================================================
+# Remember the mpv variant used last time
 $_sv = (Get-InstalledVersions).mpvVariant
-if ($_sv -eq "x86_64-v3") { $rbV1.Checked = $false; $rbV2.Checked = $true }
-elseif ($_sv -eq "aarch64") { $rbV1.Checked = $false; $rbV3.Checked = $true }
-$card2.Controls.AddRange(@($rbV1,$rbV2,$rbV3))
-$script:rbV1 = $rbV1; $script:rbV2 = $rbV2; $script:rbV3 = $rbV3
-
-# --- CARD 3: MPV-SW-Capture + Clean Install + Extra Tools ---
-$card3 = New-CardXY $pMain $leftX $row2Y $cardW $cMidH "S3Title"; $card3.Tag = "S3"
-$lMySW_Desc = New-Lbl (T "S3Desc") 14 30 ($cardW-248) 16 $FontSmall $script:MUTED
-$card3.Controls.Add($lMySW_Desc)
-$lMySW_Inst = New-Lbl "" 14 52 ($cardW-234) 14 $FontBold $script:NOTE_C; $card3.Controls.Add($lMySW_Inst)
-$script:lMySW_Inst = $lMySW_Inst
-$lMySW_Avail = New-Lbl "" 14 70 340 14 $FontSmall $script:MUTED; $card3.Controls.Add($lMySW_Avail)
-$script:lMySW_Avail = $lMySW_Avail
-$lMySW_Result = New-Lbl "" 14 88 315 14 $FontBold $script:TEXT; $card3.Controls.Add($lMySW_Result)
-$script:lMySW_Result = $lMySW_Result
-
-$btnMySW_C = New-Object System.Windows.Forms.Button
-$btnMySW_C.Text = T "S3BtnCheck"; $btnMySW_C.Location = [System.Drawing.Point]::new(438,30)
-$btnMySW_C.Size = [System.Drawing.Size]::new(94,28)
-Style-Btn $btnMySW_C $script:SURFACE $script:ACCENT
-$btnMySW_C.FlatAppearance.BorderSize = 1; $btnMySW_C.FlatAppearance.BorderColor = $script:ACCENT
-$card3.Controls.Add($btnMySW_C)
-
-$btnMySW_I = New-Object System.Windows.Forms.Button
-$btnMySW_I.Text = T "S3BtnInstall"; $btnMySW_I.Location = [System.Drawing.Point]::new(360,60)
-$btnMySW_I.Size = [System.Drawing.Size]::new(172,32); Style-Btn $btnMySW_I $script:ACCENT $script:BG
-$card3.Controls.Add($btnMySW_I); $script:btnMySW_I = $btnMySW_I
-
-$btnMySW_M = New-Object System.Windows.Forms.Button
-$btnMySW_M.Text = "MANUAL"; $btnMySW_M.Location = [System.Drawing.Point]::new(438,94)
-$btnMySW_M.Size = [System.Drawing.Size]::new(94,28)
-Style-ManualBtn $btnMySW_M
-Set-ManualButtonVisibleText $btnMySW_M "MANUAL"
-$card3.Controls.Add($btnMySW_M); $script:btnMySW_M = $btnMySW_M
-
-# Clean install checkbox (below Result, above Extra Tools)
-$chkCleanInstall = New-Object System.Windows.Forms.CheckBox
-$chkCleanInstall.Text      = T 'CleanInstallCheckbox'
-$chkCleanInstall.Location  = [System.Drawing.Point]::new(14, 108)
-$chkCleanInstall.Size      = [System.Drawing.Size]::new(520, 22)
-$chkCleanInstall.ForeColor = $script:TEXT
-$chkCleanInstall.BackColor = [System.Drawing.Color]::Transparent
-$chkCleanInstall.Font      = $FontBold
-$chkCleanInstall.Checked   = $true
-$card3.Controls.Add($chkCleanInstall)
-$script:chkCleanInstall = $chkCleanInstall
-
-# Extra Tools section
-$lExtraToolsTitle = New-Lbl (T 'ExtraToolsTitle') 14 130 400 14 $FontBold $script:ACCENT2
-$card3.Controls.Add($lExtraToolsTitle)
-
-$btnExtraInstall = New-Object System.Windows.Forms.Button
-$btnExtraInstall.Text = T 'ExtraToolsInstall'
-$btnExtraInstall.Location = [System.Drawing.Point]::new(14, 150)
-$btnExtraInstall.Size = [System.Drawing.Size]::new(200, 32)
-Style-Btn $btnExtraInstall $script:ACCENT2 $script:BG
-$card3.Controls.Add($btnExtraInstall)
-$script:btnExtraInstall = $btnExtraInstall
-
-$chkExtraWithAll = New-Object System.Windows.Forms.CheckBox
-$chkExtraWithAll.Text      = T 'ExtraToolsCheckbox'
-$chkExtraWithAll.Location  = [System.Drawing.Point]::new(14, 183)
-$chkExtraWithAll.Size      = [System.Drawing.Size]::new(520, 22)
-$chkExtraWithAll.ForeColor = $script:TEXT
-$chkExtraWithAll.BackColor = [System.Drawing.Color]::Transparent
-$chkExtraWithAll.Checked   = $true
-$card3.Controls.Add($chkExtraWithAll)
-$script:chkExtraWithAll = $chkExtraWithAll
-
-# --- CARD 4: Installed versions + log ---
-$card4 = New-CardXY $pMain $rightX $row2Y $cardW $cMidH "S4Title"; $card4.Tag = "S4"
-$lS4Lbl = New-Lbl (T "S4Label") 14 30 ($cardW-28) 16 $FontSmall $script:MUTED
-$card4.Controls.Add($lS4Lbl)
-
-$lS4Body = New-Object System.Windows.Forms.RichTextBox
-$lS4Body.Location   = [System.Drawing.Point]::new(14,46)
-$lS4Body.Size       = [System.Drawing.Size]::new($cardW-28,100)
-$lS4Body.Font       = $FontMono
-$lS4Body.ForeColor  = $script:ACCENT
-$lS4Body.BackColor  = [System.Drawing.Color]::FromArgb(38,35,26)
-$lS4Body.BorderStyle = 'None'; $lS4Body.ReadOnly = $true
-$lS4Body.ScrollBars = 'None';  $lS4Body.AutoSize = $false
-$card4.Controls.Add($lS4Body); $script:lS4Body = $lS4Body
-
-$lLogLbl = New-Lbl "LOG" 14 146 40 14 $FontBold $script:MUTED
-$card4.Controls.Add($lLogLbl)
-
-$logBox = New-Object System.Windows.Forms.RichTextBox
-$logBox.Location   = [System.Drawing.Point]::new(14,162)
-$logBox.Size       = [System.Drawing.Size]::new($cardW-28,38)
-$logBox.BackColor  = [System.Drawing.Color]::FromArgb(22,20,15)
-$logBox.ForeColor  = $script:TEXT
-$logBox.Font       = $FontMono
-$logBox.BorderStyle = 'None'; $logBox.ReadOnly = $true; $logBox.ScrollBars = 'Vertical'
-$card4.Controls.Add($logBox); $script:LogBox = $logBox
-
-# --- CARD 5: Actions ---
-$card5 = New-CardXY $pMain $leftX $row3Y $cardW $cBotH "ActionsTitle"; $card5.Tag = "ACT"
-
-$btnCheckAll = New-Object System.Windows.Forms.Button
-$btnCheckAll.Text = T "ActCheckAll"; $btnCheckAll.Location = [System.Drawing.Point]::new(14,34)
-$btnCheckAll.Size = [System.Drawing.Size]::new(148,32)
-Style-Btn $btnCheckAll $script:SURFACE $script:ACCENT
-$btnCheckAll.FlatAppearance.BorderSize = 1; $btnCheckAll.FlatAppearance.BorderColor = $script:ACCENT
-$card5.Controls.Add($btnCheckAll); $script:btnCheckAll = $btnCheckAll
-
-$btnUpdateAll = New-Object System.Windows.Forms.Button
-$btnUpdateAll.Text = T "ActUpdateAll"; $btnUpdateAll.Location = [System.Drawing.Point]::new(172,34)
-$btnUpdateAll.Size = [System.Drawing.Size]::new(190,32); Style-Btn $btnUpdateAll $script:ACCENT2 $script:BG
-$card5.Controls.Add($btnUpdateAll); $script:btnUpdateAll = $btnUpdateAll
-
-$btnForce = New-Object System.Windows.Forms.Button
-$btnForce.Text = T "ActForce"; $btnForce.Location = [System.Drawing.Point]::new(372,34)
-$btnForce.Size = [System.Drawing.Size]::new(162,32)
-Style-Btn $btnForce $script:SURFACE $script:ERROR_C
-$btnForce.FlatAppearance.BorderSize = 1; $btnForce.FlatAppearance.BorderColor = $script:ERROR_C
-$card5.Controls.Add($btnForce); $script:btnForce = $btnForce
-
-# --- CARD 6: Status ---
-$card6 = New-CardXY $pMain $rightX $row3Y $cardW $cBotH "ActionsTitle"; $card6.Tag = "ACT6"
-$lStatusLbl = New-Lbl (T "StatusLbl") 14 28 60 14 $FontSmall $script:MUTED
-$card6.Controls.Add($lStatusLbl); $script:lStatusLbl = $lStatusLbl
-
-$lStatus = New-Object System.Windows.Forms.Label
-$lStatus.Location  = [System.Drawing.Point]::new(14,45)
-$lStatus.Size      = [System.Drawing.Size]::new($cardW-28,36)
-$lStatus.Font      = $FontSub
-$lStatus.ForeColor = $script:MUTED
-$lStatus.BackColor = [System.Drawing.Color]::Transparent
-$lStatus.Text      = T "StatusReady"
-$lStatus.AutoSize  = $false
-$card6.Controls.Add($lStatus); $script:lStatus = $lStatus
+if ($_sv -eq 'x86_64-v3') { $rbV1.IsChecked = $false; $rbV2.IsChecked = $true }
+elseif ($_sv -eq 'aarch64') { $rbV1.IsChecked = $false; $rbV3.IsChecked = $true }
 
 # ============================================================
 #  BUTTON EVENTS
@@ -1877,77 +2008,71 @@ $card6.Controls.Add($lStatus); $script:lStatus = $lStatus
 $btnFF_C.Add_Click({
     [void](Sync-OfflineInstalledVersions)
     if ($script:GitHubRateLimited) {
-        $script:lStatus.Text = (T 'StatusRateLimitInline')
-        $script:lStatus.ForeColor = $script:NOTE_C
-        Log-Warn (T 'LogRateLimit')
-        [System.Windows.Forms.Application]::DoEvents()
+        Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C
+        Log-WarnT 'LogRateLimit'
         return
     }
-    $script:lFF_Avail.Text = T "S1Checking"; [System.Windows.Forms.Application]::DoEvents()
+    $script:lFF_Avail.Text = T 'S1Checking'; Pump-Ui
     $ver,$a = Get-FFmpegLatest
     if ($a -and $ver) {
         $script:CheckedFFAvailable = $ver
-        $script:lFF_Avail.Text = (T "S1Available") + "  " + $ver
-        $script:lFF_Avail.ForeColor = $script:SUCCESS
+        $script:lFF_Avail.Text = (T 'S1Available') + '  ' + $ver
+        $script:lFF_Avail.Foreground = $script:SUCCESS
         $didCanon = Rewrite-FFmpegJsonToOnlineTag $ver
         $iv = (Get-InstalledVersions).ffmpeg
         $ivDisplay  = Get-FFmpegDisplayVersion $iv
         $verDisplay = Get-FFmpegDisplayVersion $ver
         if ($didCanon -or ($ivDisplay -and $verDisplay -and $ivDisplay -eq $verDisplay)) {
-            $script:lFF_Result.Text = (T "IconLatest") + " " + (T "S1Result") + "  " + (T "ResLatest")
+            $script:lFF_Result.Text = (T 'IconLatest') + ' ' + (T 'S1Result') + '  ' + (T 'ResLatest')
         } else {
-            $script:lFF_Result.Text = (Get-ResultIcon $iv $ver) + " " + (T "S1Result") + "  " + (Get-ResultMessage $iv $ver)
+            $script:lFF_Result.Text = (Get-ResultIcon $iv $ver) + ' ' + (T 'S1Result') + '  ' + (Get-ResultMessage $iv $ver)
         }
-        $script:lFF_Result.ForeColor = $script:TEXT
+        $script:lFF_Result.Foreground = $script:TEXT
         Refresh-VersionLabels
-        Refresh-SummaryCard
     } else {
-        $script:lFF_Avail.Text = (T "S1Available") + "  ?"
-        $script:lFF_Avail.ForeColor = $script:ERROR_C
+        $script:CheckedFFAvailable = $null
+        $script:lFF_Avail.Text = (T 'S1Available') + '  ' + (T 'ValueUnknown')
+        $script:lFF_Avail.Foreground = $script:ERROR_C
         if ($script:GitHubRateLimited) {
-            Log-Warn (T 'LogRateLimit'); Set-BlockedStatus
-            Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-        } elseif (($script:lFF_Avail.Text -match '\?$') -and ($script:lMpv_Avail.Text -match '\?$') -and ($script:lMySW_Avail.Text -match '\?$')) {
-            Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-        } else {
-            Set-ApiStatus '' $script:MUTED
+            Log-WarnT 'LogRateLimit'; Set-BlockedStatus
+            Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
+        } elseif (Test-AllAvailUnknown) {
+            Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
         }
     }
 })
 
 $btnMpv_C.Add_Click({
     [void](Sync-OfflineInstalledVersions)
-    $script:lMpv_Avail.Text = T "S2Checking"
-    [System.Windows.Forms.Application]::DoEvents()
+    $script:lMpv_Avail.Text = T 'S2Checking'
+    Pump-Ui
     $r = Get-MpvLatestRelease
     if ($r) {
         $script:CheckedMpvAvailable = $r.tag_name
         $didCanon = Rewrite-MpvJsonToOnlineTag $r.tag_name
-        $script:lMpv_Avail.Text = (T "S2Available") + "  " + $r.tag_name
-        $script:lMpv_Avail.ForeColor = $script:SUCCESS
+        $script:lMpv_Avail.Text = (T 'S2Available') + '  ' + $r.tag_name
+        $script:lMpv_Avail.Foreground = $script:SUCCESS
         $iv = (Get-InstalledVersions).mpv
         $ivHash = Get-MpvHashFragment $iv
         $rHash  = Get-MpvHashFragment $r.tag_name
         if ($didCanon) {
-            $script:lMpv_Result.Text = (T "IconLatest") + " " + (T "S2Result") + "  " + (T "ResLatest")
+            $script:lMpv_Result.Text = (T 'IconLatest') + ' ' + (T 'S2Result') + '  ' + (T 'ResLatest')
         } elseif ($ivHash -and $rHash -and ($ivHash.StartsWith($rHash) -or $rHash.StartsWith($ivHash))) {
-            $script:lMpv_Result.Text = (T "IconLatest") + " " + (T "S2Result") + "  " + (T "ResLatest")
+            $script:lMpv_Result.Text = (T 'IconLatest') + ' ' + (T 'S2Result') + '  ' + (T 'ResLatest')
         } else {
-            $script:lMpv_Result.Text = (Get-ResultIcon $iv $r.tag_name) + " " + (T "S2Result") + "  " + (Get-ResultMessage $iv $r.tag_name)
+            $script:lMpv_Result.Text = (Get-ResultIcon $iv $r.tag_name) + ' ' + (T 'S2Result') + '  ' + (Get-ResultMessage $iv $r.tag_name)
         }
-        $script:lMpv_Result.ForeColor = $script:TEXT
+        $script:lMpv_Result.Foreground = $script:TEXT
         Refresh-VersionLabels
-        Refresh-SummaryCard
     } else {
-        $script:lMpv_Avail.Text = (T "S2Available") + "  ?"
-        $script:lMpv_Avail.ForeColor = $script:ERROR_C
+        $script:CheckedMpvAvailable = $null
+        $script:lMpv_Avail.Text = (T 'S2Available') + '  ' + (T 'ValueUnknown')
+        $script:lMpv_Avail.Foreground = $script:ERROR_C
         if ($script:GitHubRateLimited) {
-            Log-Warn (T 'LogRateLimit'); Set-BlockedStatus
-            Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-        } elseif (($script:lFF_Avail.Text -match '\?$') -and ($script:lMpv_Avail.Text -match '\?$') -and ($script:lMySW_Avail.Text -match '\?$')) {
-            Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-        } else {
-            Set-ApiStatus '' $script:MUTED
+            Log-WarnT 'LogRateLimit'; Set-BlockedStatus
+            Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
+        } elseif (Test-AllAvailUnknown) {
+            Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
         }
         Refresh-VersionLabels
     }
@@ -1955,60 +2080,59 @@ $btnMpv_C.Add_Click({
 
 $btnMySW_C.Add_Click({
     [void](Sync-OfflineInstalledVersions)
-    $script:lMySW_Avail.Text = T "S3Checking"; [System.Windows.Forms.Application]::DoEvents()
+    $script:lMySW_Avail.Text = T 'S3Checking'; Pump-Ui
     $r = Get-MyLatestRelease
     if ($r) {
         $script:CheckedMyAvailable = $r.tag_name
-        $script:lMySW_Avail.Text = (T "S3Available") + "  " + $r.tag_name
-        $script:lMySW_Avail.ForeColor = $script:SUCCESS
+        $script:lMySW_Avail.Text = (T 'S3Available') + '  ' + $r.tag_name
+        $script:lMySW_Avail.Foreground = $script:SUCCESS
         $iv = (Get-InstalledVersions).mpvsw
-        $script:lMySW_Result.Text = (Get-ResultIcon $iv $r.tag_name) + " " + (T "S3Result") + "  " + (Get-ResultMessage $iv $r.tag_name)
-        $script:lMySW_Result.ForeColor = $script:TEXT
+        $script:lMySW_Result.Text = (Get-ResultIcon $iv $r.tag_name) + ' ' + (T 'S3Result') + '  ' + (Get-ResultMessage $iv $r.tag_name)
+        $script:lMySW_Result.Foreground = $script:TEXT
         Refresh-SummaryCard
     } else {
-        $script:lMySW_Avail.Text = (T "S3Available") + "  ?"
-        $script:lMySW_Avail.ForeColor = $script:ERROR_C
+        $script:CheckedMyAvailable = $null
+        $script:lMySW_Avail.Text = (T 'S3Available') + '  ' + (T 'ValueUnknown')
+        $script:lMySW_Avail.Foreground = $script:ERROR_C
         if ($script:GitHubRateLimited) {
-            Log-Warn (T 'LogRateLimit'); Set-BlockedStatus
-            Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-        } elseif (($script:lFF_Avail.Text -match '\?$') -and ($script:lMpv_Avail.Text -match '\?$') -and ($script:lMySW_Avail.Text -match '\?$')) {
-            Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-        } else {
-            Set-ApiStatus '' $script:MUTED
+            Log-WarnT 'LogRateLimit'; Set-BlockedStatus
+            Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
+        } elseif (Test-AllAvailUnknown) {
+            Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
         }
     }
 })
 
 $btnFF_M.Add_Click({
     $u = $(if ((Get-FFmpegMode) -eq 'stable') { $FFmpegLatestPage } else { $FFmpegReleasesPage })
-    Log-Info ('[manual] Opening: ' + $u)
-    if (-not (Open-Url $u)) { Log-Warn '[manual] Browser could not be opened automatically.' }
+    Log-InfoT 'LogManualOpening' @($u)
+    if (-not (Open-Url $u)) { Log-WarnT 'LogManualBrowserFail' }
 })
 $btnMpv_M.Add_Click({
-    Log-Info ('[manual] Opening: ' + $MpvLatestPage)
-    if (-not (Open-Url $MpvLatestPage)) { Log-Warn '[manual] Browser could not be opened automatically.' }
+    Log-InfoT 'LogManualOpening' @($MpvLatestPage)
+    if (-not (Open-Url $MpvLatestPage)) { Log-WarnT 'LogManualBrowserFail' }
 })
 $btnMySW_M.Add_Click({
-    Log-Info ('[manual] Opening: ' + $MyLatestPage)
-    if (-not (Open-Url $MyLatestPage)) { Log-Warn '[manual] Browser could not be opened automatically.' }
+    Log-InfoT 'LogManualOpening' @($MyLatestPage)
+    if (-not (Open-Url $MyLatestPage)) { Log-WarnT 'LogManualBrowserFail' }
 })
 
 $btnFF_I.Add_Click({
     Run-WithLock {
-        Set-Status (T "StatusDownloading") $script:NOTE_C
+        Set-Status 'StatusDownloading' $script:NOTE_C
         Do-InstallFFmpeg $false
         Refresh-InstalledNow
-        if ($script:GitHubRateLimited) { Set-ApiStatus (T 'StatusRateLimitInline') $script:NOTE_C }
-        Set-Status (T "StatusDone") $script:SUCCESS
+        if ($script:GitHubRateLimited) { Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C }
+        Set-Status 'StatusDone' $script:SUCCESS
     }
 })
 $btnMpv_I.Add_Click({
     $v = Get-SelectedMpvVariant
     Run-WithLock {
-        Set-Status (T "StatusDownloading") $script:NOTE_C
+        Set-Status 'StatusDownloading' $script:NOTE_C
         Do-InstallMPV $v $false
-        if ($script:GitHubRateLimited) { Set-ApiStatus (T 'StatusRateLimitInline') $script:NOTE_C }
-        Set-Status (T "StatusDone") $script:SUCCESS
+        if ($script:GitHubRateLimited) { Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C }
+        Set-Status 'StatusDone' $script:SUCCESS
     }
 })
 
@@ -2016,44 +2140,43 @@ $btnMpv_I.Add_Click({
 $btnMySW_I.Add_Click({
     $script:CleanInstallDone = $null
     Run-WithLock {
-        Set-Status (T "StatusDownloading") $script:NOTE_C
+        Set-Status 'StatusDownloading' $script:NOTE_C
         Do-InstallMySW $false
         if ($script:CleanInstallDone) {
-            $msg = [string]::Format((T 'CleanInstallDoneText'),
-                                    (Split-Path $script:CleanInstallDone -Leaf))
-            [System.Windows.Forms.MessageBox]::Show($msg, (T 'CleanInstallDoneTitle'),
-                'OK', 'Information') | Out-Null
+            $msg = [string]::Format((T 'CleanInstallDoneText'), (Split-Path $script:CleanInstallDone -Leaf))
+            Show-Msg $msg (T 'CleanInstallDoneTitle') 'OK' 'Information' | Out-Null
             return
         }
-        if ($script:GitHubRateLimited) { Set-ApiStatus (T 'StatusRateLimitInline') $script:NOTE_C }
-        Set-Status (T "StatusDone") $script:SUCCESS
+        if ($script:GitHubRateLimited) { Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C }
+        Set-Status 'StatusDone' $script:SUCCESS
     }
 })
 
 $btnExtraInstall.Add_Click({
     Run-WithLock {
-        Set-Status (T "StatusDownloading") $script:NOTE_C
+        Set-Status 'StatusDownloading' $script:NOTE_C
         Do-InstallExtraTools $true
-        if ($script:GitHubRateLimited) { Set-ApiStatus (T 'StatusRateLimitInline') $script:NOTE_C }
-        Set-Status (T "StatusDone") $script:SUCCESS
+        if ($script:GitHubRateLimited) { Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C }
+        Set-Status 'StatusDone' $script:SUCCESS
     }
 })
 
 $btnCheckAll.Add_Click({
     [void](Sync-OfflineInstalledVersions)
     Clear-RemoteCache
-    Set-Status (T "StatusChecking") $script:NOTE_C; [System.Windows.Forms.Application]::DoEvents()
+    Set-Status 'StatusChecking' $script:NOTE_C
 
     $ver,$a = Get-FFmpegLatest
     if ($a -and $ver) {
         $script:CheckedFFAvailable = $ver
-        $script:lFF_Avail.Text = (T "S1Available") + "  " + $ver
-        $script:lFF_Avail.ForeColor = $script:SUCCESS
+        $script:lFF_Avail.Text = (T 'S1Available') + '  ' + $ver
+        $script:lFF_Avail.Foreground = $script:SUCCESS
         $iv = (Get-InstalledVersions).ffmpeg
-        $script:lFF_Result.Text = (Get-ResultIcon $iv $ver) + " " + (T "S1Result") + "  " + (Get-ResultMessage $iv $ver)
+        $script:lFF_Result.Text = (Get-ResultIcon $iv $ver) + ' ' + (T 'S1Result') + '  ' + (Get-ResultMessage $iv $ver)
     } else {
-        $script:lFF_Avail.Text = (T "S1Available") + "  ?"
-        $script:lFF_Avail.ForeColor = $script:ERROR_C
+        $script:CheckedFFAvailable = $null
+        $script:lFF_Avail.Text = (T 'S1Available') + '  ' + (T 'ValueUnknown')
+        $script:lFF_Avail.Foreground = $script:ERROR_C
     }
 
     $r2 = Get-MpvLatestRelease
@@ -2062,43 +2185,43 @@ $btnCheckAll.Add_Click({
         $variantVer, $variantAsset = Get-MpvVersionForVariant $variant
         $script:CheckedMpvAvailable = $(if ($variantVer) { $variantVer } else { $r2.tag_name })
         $didCanon = Rewrite-MpvJsonToOnlineTag $script:CheckedMpvAvailable
-        $script:lMpv_Avail.Text = (T "S2Available") + "  " + $script:CheckedMpvAvailable
-        $script:lMpv_Avail.ForeColor = $script:SUCCESS
+        $script:lMpv_Avail.Text = (T 'S2Available') + '  ' + $script:CheckedMpvAvailable
+        $script:lMpv_Avail.Foreground = $script:SUCCESS
         $iv = (Get-InstalledVersions).mpv
         $ivHash = Get-MpvHashFragment $iv
         $rHash  = Get-MpvHashFragment $script:CheckedMpvAvailable
         if ($didCanon -or ($ivHash -and $rHash -and ($ivHash.StartsWith($rHash) -or $rHash.StartsWith($ivHash)))) {
-            $script:lMpv_Result.Text = (T "IconLatest") + " " + (T "S2Result") + "  " + (T "ResLatest")
+            $script:lMpv_Result.Text = (T 'IconLatest') + ' ' + (T 'S2Result') + '  ' + (T 'ResLatest')
             Refresh-VersionLabels
-            Refresh-SummaryCard
         } else {
-            $script:lMpv_Result.Text = (Get-ResultIcon $iv $script:CheckedMpvAvailable) + " " + (T "S2Result") + "  " + (Get-ResultMessage $iv $script:CheckedMpvAvailable)
+            $script:lMpv_Result.Text = (Get-ResultIcon $iv $script:CheckedMpvAvailable) + ' ' + (T 'S2Result') + '  ' + (Get-ResultMessage $iv $script:CheckedMpvAvailable)
         }
     } else {
-        $script:lMpv_Avail.Text = (T "S2Available") + "  ?"
-        $script:lMpv_Avail.ForeColor = $script:ERROR_C
+        $script:CheckedMpvAvailable = $null
+        $script:lMpv_Avail.Text = (T 'S2Available') + '  ' + (T 'ValueUnknown')
+        $script:lMpv_Avail.Foreground = $script:ERROR_C
     }
 
     $r3 = Get-MyLatestRelease
     if ($r3) {
         $script:CheckedMyAvailable = $r3.tag_name
-        $script:lMySW_Avail.Text = (T "S3Available") + "  " + $r3.tag_name
-        $script:lMySW_Avail.ForeColor = $script:SUCCESS
+        $script:lMySW_Avail.Text = (T 'S3Available') + '  ' + $r3.tag_name
+        $script:lMySW_Avail.Foreground = $script:SUCCESS
         $iv = (Get-InstalledVersions).mpvsw
-        $script:lMySW_Result.Text = (Get-ResultIcon $iv $r3.tag_name) + " " + (T "S3Result") + "  " + (Get-ResultMessage $iv $r3.tag_name)
+        $script:lMySW_Result.Text = (Get-ResultIcon $iv $r3.tag_name) + ' ' + (T 'S3Result') + '  ' + (Get-ResultMessage $iv $r3.tag_name)
     } else {
-        $script:lMySW_Avail.Text = (T "S3Available") + "  ?"
-        $script:lMySW_Avail.ForeColor = $script:ERROR_C
+        $script:CheckedMyAvailable = $null
+        $script:lMySW_Avail.Text = (T 'S3Available') + '  ' + (T 'ValueUnknown')
+        $script:lMySW_Avail.Foreground = $script:ERROR_C
     }
 
     Refresh-SummaryCard
-    if ($script:GitHubRateLimited -or (($script:lFF_Avail.Text -match '\?$') -and ($script:lMpv_Avail.Text -match '\?$') -and ($script:lMySW_Avail.Text -match '\?$'))) {
-        Log-Warn (T 'LogRateLimit')
-        Set-ApiStatus (T 'StatusRateLimit') $script:NOTE_C
-    } else {
-        Set-ApiStatus '' $script:MUTED
+    Update-ButtonStates
+    if ($script:GitHubRateLimited -or (Test-AllAvailUnknown)) {
+        Log-WarnT 'LogRateLimit'
+        Set-ApiStatus 'StatusRateLimit' $script:NOTE_C
     }
-    Set-Status (T "StatusReady") $script:MUTED
+    Set-Status 'StatusReady' $script:MUTED
 })
 
 # Install ALL: skip the normal refresh if a clean install ran.
@@ -2106,150 +2229,94 @@ $btnUpdateAll.Add_Click({
     $v = Get-SelectedMpvVariant
     $script:CleanInstallDone = $null
     Run-WithLock {
-        Set-Status (T "StatusDownloading") $script:NOTE_C
+        Set-Status 'StatusDownloading' $script:NOTE_C
         Do-InstallFFmpeg $false
         Do-InstallMPV $v $false
         Do-InstallMySW $false
-        if ($script:chkExtraWithAll.Checked) {
+        if ($script:chkExtraWithAll.IsChecked -eq $true) {
             Do-InstallExtraTools $false
         }
         if ($script:CleanInstallDone) {
-            $msg = [string]::Format((T 'CleanInstallDoneText'),
-                                    (Split-Path $script:CleanInstallDone -Leaf))
-            [System.Windows.Forms.MessageBox]::Show($msg, (T 'CleanInstallDoneTitle'),
-                'OK', 'Information') | Out-Null
+            $msg = [string]::Format((T 'CleanInstallDoneText'), (Split-Path $script:CleanInstallDone -Leaf))
+            Show-Msg $msg (T 'CleanInstallDoneTitle') 'OK' 'Information' | Out-Null
             return
         }
         Refresh-InstalledNow
-        if ($script:GitHubRateLimited) { Set-ApiStatus (T 'StatusRateLimitInline') $script:NOTE_C }
-        Log-OK (T "LogAllDone")
-        Set-Status (T "StatusDone") $script:SUCCESS
+        if ($script:GitHubRateLimited) { Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C }
+        Log-OKT 'LogAllDone'
+        Set-Status 'StatusDone' $script:SUCCESS
     }
 })
 
 # Force reinstall ALL: same clean install handling.
 $btnForce.Add_Click({
-    $resp = [System.Windows.Forms.MessageBox]::Show(
-        (T 'ForceConfirmText'), (T 'ForceConfirmTitle'),
-        [System.Windows.Forms.MessageBoxButtons]::YesNo,
-        [System.Windows.Forms.MessageBoxIcon]::Warning)
-    if ($resp -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+    $resp = Show-Msg (T 'ForceConfirmText') (T 'ForceConfirmTitle') 'YesNo' 'Warning'
+    if ($resp -ne [System.Windows.MessageBoxResult]::Yes) { return }
 
     if (Test-Path $script:VersionFile) { Remove-Item $script:VersionFile -Force }
     $v = Get-SelectedMpvVariant
     Refresh-VersionLabels
-    Log-Warn (T 'LogForced')
+    Log-WarnT 'LogForced'
 
     $script:CleanInstallDone = $null
     Run-WithLock {
-        Set-Status (T "StatusDownloading") $script:NOTE_C
+        Set-Status 'StatusDownloading' $script:NOTE_C
         Do-InstallFFmpeg $true
         Do-InstallMPV $v $true
         Do-InstallMySW $true
-        if ($script:chkExtraWithAll.Checked) {
+        if ($script:chkExtraWithAll.IsChecked -eq $true) {
             Do-InstallExtraTools $true
         }
         if ($script:CleanInstallDone) {
-            $msg = [string]::Format((T 'CleanInstallDoneText'),
-                                    (Split-Path $script:CleanInstallDone -Leaf))
-            [System.Windows.Forms.MessageBox]::Show($msg, (T 'CleanInstallDoneTitle'),
-                'OK', 'Information') | Out-Null
+            $msg = [string]::Format((T 'CleanInstallDoneText'), (Split-Path $script:CleanInstallDone -Leaf))
+            Show-Msg $msg (T 'CleanInstallDoneTitle') 'OK' 'Information' | Out-Null
             return
         }
         Refresh-InstalledNow
-        if ($script:GitHubRateLimited) { Set-ApiStatus (T 'StatusRateLimitInline') $script:NOTE_C }
-        Log-OK (T "LogAllDone")
-        Set-Status (T "StatusDone") $script:SUCCESS
+        if ($script:GitHubRateLimited) { Set-ApiStatus 'StatusRateLimitInline' $script:NOTE_C }
+        Log-OKT 'LogAllDone'
+        Set-Status 'StatusDone' $script:SUCCESS
     }
 })
 
 # ============================================================
-#  LANGUAGE TOGGLE
+#  LANGUAGE BUTTON + WINDOW EVENTS
 # ============================================================
-function Apply-Lang([string]$lang) {
-    $script:CurrentLang = $lang
-    Style-LangBtn $btnEN ($lang -eq "EN")
-    Style-LangBtn $btnES ($lang -eq "ES")
-
-    $form.Text  = T 'Title'
-    $lAppSub.Text = T "HeaderSub"
-    $lLangLbl.Text = T "LangLabel"
-    $lHeaderNote.Text = T "HeaderNote"
-
-    foreach ($card in @($card1,$card2,$card3,$card4,$card5,$card6)) {
-        $tL = $card.Controls | Where-Object {
-            ($_ -is [System.Windows.Forms.Label]) -and $_.Font.Bold -and ($_.Font.Size -eq $FontSectionTitle.Size)
-        } | Select-Object -First 1
-        if ($tL) {
-            switch ($card.Tag) {
-                "S1"   { $tL.Text = T "S1Title" }
-                "S2"   { $tL.Text = T "S2Title" }
-                "S3"   { $tL.Text = T "S3Title" }
-                "S4"   { $tL.Text = T "S4Title" }
-                "ACT"  { $tL.Text = T "ActionsTitle" }
-                "ACT6" { $tL.Text = T "ActionsTitle" }
-            }
-        }
+$btnLang.Add_Click({
+    $avail = @(Get-AvailableLanguages)
+    if ($avail.Count -eq 0) { return }
+    $idx = -1
+    for ($i = 0; $i -lt $avail.Count; $i++) { if ($avail[$i] -ieq $script:CurrentLang) { $idx = $i; break } }
+    $next = $avail[($idx + 1) % $avail.Count]
+    if (-not (Set-CurrentLanguage -Lang $next)) {
+        Set-Status 'StatusLangSaveError' $script:ERROR_C
+        return
     }
+    $script:CurrentLang = $next
+    Load-LangDict $next
+    Apply-Lang
+})
 
-    $lFF_Desc.Text  = T "S1Desc"
-    $lMpv_Desc.Text = T "S2Desc"
-    $lMySW_Desc.Text = T "S3Desc"
-    $lVarLbl.Text   = T "S2VariantLbl"
-    $rbV1.Text = T "S2V1"; $rbV2.Text = T "S2V2"; $rbV3.Text = T "S2V3"
-    $lS4Lbl.Text = T "S4Label"
+$btnMin.Add_Click({ $window.WindowState = 'Minimized' })
+$btnX.Add_Click({ $window.Close() })
+$titleBar.Add_MouseLeftButtonDown({ try { $window.DragMove() } catch {} })
 
-    $btnFF_C.Text   = T "S1BtnCheck";   $btnFF_I.Text   = T "S1BtnInstall"
-    $btnMpv_C.Text  = T "S2BtnCheck";   $btnMpv_I.Text  = T "S2BtnInstall"
-    $btnMySW_C.Text = T "S3BtnCheck";   $btnMySW_I.Text = T "S3BtnInstall"
-    $btnCheckAll.Text  = T "ActCheckAll"
-    $btnUpdateAll.Text = T "ActUpdateAll"
-    $btnForce.Text     = T "ActForce"
-    $script:rbFFStable.Text = T "S1ModeStable"
-    $script:rbFFDaily.Text  = T "S1ModeDaily"
-    if ($script:lStatusLbl) { $script:lStatusLbl.Text = T "StatusLbl" }
-
-    $lExtraToolsTitle.Text = T 'ExtraToolsTitle'
-    $btnExtraInstall.Text  = T 'ExtraToolsInstall'
-    $chkExtraWithAll.Text  = T 'ExtraToolsCheckbox'
-    if ($script:chkCleanInstall) { $script:chkCleanInstall.Text = T 'CleanInstallCheckbox' }
-
-    # Translate the status line if it currently holds a known-status message.
-    $knownStatusKeys = @('StatusReady','StatusChecking','StatusDownloading','StatusDone','StatusUpToDate')
-    $otherLang = if ($lang -eq 'EN') { 'ES' } else { 'EN' }
-    $matched = $false
-    foreach ($key in $knownStatusKeys) {
-        $valOther = $script:Lang[$otherLang][$key]
-        if ($script:lStatus.Text -eq $valOther -or $script:lStatus.Text -eq $script:Lang[$lang][$key]) {
-            $script:lStatus.Text = T $key
-            $matched = $true
-            break
-        }
-    }
-    if (-not $matched -and (-not $script:GitHubRateLimited)) {
-        $script:lStatus.Text = T 'StatusReady'
-        $script:lStatus.ForeColor = $script:MUTED
-    }
-
-    if (-not $script:LogBox.TextLength) {
-        Log-Info (T 'LogReady')
-    }
-    Refresh-VersionLabels
-    $form.Refresh()
-}
-
-$btnEN.Add_Click({ Apply-Lang "EN"; Save-GUILanguage "EN" })
-$btnES.Add_Click({ Apply-Lang "ES"; Save-GUILanguage "ES" })
-
-$rbV1.Add_CheckedChanged({ if ($rbV1.Checked) { Update-MpvAvailableForSelection } })
-$rbV2.Add_CheckedChanged({ if ($rbV2.Checked) { Update-MpvAvailableForSelection } })
-$rbV3.Add_CheckedChanged({ if ($rbV3.Checked) { Update-MpvAvailableForSelection } })
+# mpv variant radios: refresh the "available" version for the chosen variant
+$rbV1.Add_Checked({ Update-MpvAvailableForSelection })
+$rbV2.Add_Checked({ Update-MpvAvailableForSelection })
+$rbV3.Add_Checked({ Update-MpvAvailableForSelection })
 
 # ============================================================
-#  BOOTSTRAP
+#  INIT
 # ============================================================
 [void](Sync-OfflineInstalledVersions)
-$savedLang = Load-GUILanguage
-Apply-Lang $savedLang
-Set-ApiStatus '' $script:MUTED
-[System.Windows.Forms.Application]::Run($form)
+Apply-Lang
+Set-Status 'StatusReady' $script:MUTED
+Log-InfoT 'LogReady'
+
+try {
+    [void]$window.ShowDialog()
+} catch {
+    [System.Windows.MessageBox]::Show((T 'MsgStartupError') + "`r`n" + $_.Exception.Message + "`r`n`r`n" + $_.ScriptStackTrace, (T 'MsgErrorTitle'), 'OK', 'Error') | Out-Null
+    exit 1
+}

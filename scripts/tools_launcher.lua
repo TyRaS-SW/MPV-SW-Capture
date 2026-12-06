@@ -214,6 +214,14 @@ mp.register_script_message("launch-bezel", function()
     run_tool("bezel", "data/script/Bezel_MSCGUI.ps1")
 end)
 
+mp.register_script_message("launch-cardcheck", function()
+    run_tool("cardcheck", "data/script/CardCheck_MSCGUI.ps1")
+end)
+
+mp.register_script_message("launch-capturescue", function()
+    run_tool("capturescue", "data/script/CaptureRescue_MSCGUI.ps1")
+end)
+
 mp.register_script_message("launch-video", function()
     run_tool("video", "data/script/Video_MSCGUI.ps1")
 end)

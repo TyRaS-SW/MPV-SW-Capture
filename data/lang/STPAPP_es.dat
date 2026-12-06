@@ -1,0 +1,319 @@
+# STPAPP_es.dat - By TyRaS-SW - Textos en español de la app de instalación / actualización
+# key=value format, one entry per line (UTF-8).
+# Do not translate keys; only translate the right side of '='.
+# Placeholders like {0} and {1} must be kept as they are.
+# `r`n inside a value is a line break.
+# Keys of Install_MSCGUI.ps1 use the prefix 01_ (this file is separate from EXTAPP_xx.dat).
+# Keys must be unique across the whole file.
+
+# ===== 01 - Install_MSCGUI.ps1 =====
+
+# --- Window / header ---
+
+01_Title=MPV-SW-Capture - Instalador / Actualizador
+01_AppTitle=Instalador / Actualizador
+01_HeaderSub=Descarga y actualiza todo el software necesario.
+01_HeaderNote=Todos los archivos se instalan en esta misma carpeta. Revisa los cambios manualmente o usa "Instalar / Actualizar TODO" para hacer esto automáticamente.
+01_ActionsTitle=ACCIONES
+01_StatusLbl=ESTADO
+01_LogLbl=REGISTRO
+01_ManualBtn=MANUAL
+
+# --- Messages / dialogs ---
+
+01_MsgTitle=MPV-SW-Capture
+01_MsgErrorTitle=Error
+01_MsgXamlError=Error de XAML:
+01_MsgStartupError=Error al iniciar:
+01_MsgBrowserFail=No se pudo abrir el navegador automáticamente.`r`n`r`nLa URL se copió al portapapeles:`r`n{0}
+01_StatusLangSaveError=No se pudo guardar el archivo de idioma.
+
+# --- Card 1 - ffmpeg + ffplay ---
+
+01_S1Title=INSTALAR O ACTUALIZAR ffmpeg + ffplay
+01_S1Desc=Descarga el último build git de GyanD/codexffmpeg (GitHub).
+01_S1Installed=Instalada:
+01_S1Available=Disponible:
+01_S1Result=Resultado:
+01_S1None=no instalado
+01_S1Checking=Verificando...
+01_S1BtnCheck=Verificar
+01_S1BtnInstall=Instalar / Actualizar
+01_S1ModeLabel=Versión:
+01_S1ModeStable=Estable
+01_S1ModeDaily=Diario
+
+# --- Card 2 - mpv ---
+
+01_S2Title=INSTALAR O ACTUALIZAR mpv
+01_S2Desc=Descarga el último build de zhongfly/mpv-winbuild (GitHub).
+01_S2Installed=Instalada:
+01_S2Available=Disponible:
+01_S2Result=Resultado:
+01_S2None=no instalado
+01_S2Checking=Verificando...
+01_S2BtnCheck=Verificar
+01_S2BtnInstall=Instalar / Actualizar
+01_S2VariantLbl=Variante:
+01_S2V1=x86_64  (64 bits, todas las CPU)
+01_S2V2=x86_64-v3  (64 bits, Intel Haswell 2013+/AMD Excavator+)
+01_S2V3=aarch64  (ARM64)
+
+# --- Card 3 - MPV-SW-Capture ---
+
+01_S3Title=INSTALAR O ACTUALIZAR MPV-SW-Capture
+01_S3Desc=Descarga la última release de MPV-SW-Capture (GitHub).
+01_S3Installed=Instalada:
+01_S3Available=Disponible:
+01_S3Result=Resultado:
+01_S3None=no instalado
+01_S3Checking=Verificando...
+01_S3BtnCheck=Verificar
+01_S3BtnInstall=Instalar / Actualizar
+01_CleanInstallCheckbox=Instalación limpia (mover los archivos viejos a OLDMSC)
+01_ExtraToolsTitle=HERRAMIENTAS ADICIONALES para MPV-SW-Capture
+01_ExtraToolsInstall=INSTALAR HERRAMIENTAS
+01_ExtraToolsCheckbox=¿Instalar las herramientas adicionales con Instalar / Actualizar TODO?
+
+# --- Card 4 - installed versions / log ---
+
+01_S4Title=VERSIONES INSTALADAS
+01_S4Label=Versiones instaladas y estado de actualización:
+01_NameFFmpeg=ffmpeg
+01_NameMpv=mpv
+01_NameMpvSw=MPV-SW
+01_ValueNone=---
+01_ValueUnknown=?
+
+# --- Actions card ---
+
+01_ActCheckAll=Verificar todo
+01_ActUpdateAll=Instalar / Actualizar TODO
+01_ActForce=Reinstalar TODO (forzar)
+01_ForceConfirmTitle=Confirmar reinstalación total
+01_ForceConfirmText=¿Seguro que quieres forzar la reinstalación de todos los componentes?`r`n`r`nEsto volverá a descargar e instalar ffmpeg, ffplay, mpv y MPV-SW-Capture.
+
+# --- Status line ---
+
+01_StatusReady=Listo.
+01_StatusChecking=Verificando versiones...
+01_StatusDownloading=Descargando...
+01_StatusDone=¡Listo!
+01_StatusRateLimit=Límite de la API alcanzado. Espera ~1 hora o usa la instalación manual.
+01_StatusRateLimitInline=Límite de la API alcanzado. Espera ~1 hora o usa la instalación MANUAL.
+
+# --- Version results ---
+
+01_ResLatest=¡Tienes la última versión instalada!
+01_ResUpdate=Deberías actualizar a la última versión.
+01_ResNewer=Tienes una versión más nueva que aún no está disponible. No deberías actualizar.
+01_ResMissing=No tienes ninguna versión instalada. ¡Debes instalar!
+01_ResUnknown=Versión aún no verificada.
+01_SumUnknown=Actualización desconocida
+01_SumLatest=OK Última versión instalada
+01_SumOutdated=! Hay una actualización disponible
+01_SumNewer=> La versión local es más nueva que la ofrecida
+01_SumMissing=X No instalado
+01_IconLatest=+
+01_IconUpdate=!
+01_IconNewer=?
+01_IconMissing=x
+01_IconUnknown=-
+
+# --- Log - general ---
+
+01_LogReady=Instalador listo. Selecciona una acción.
+01_LogCheckingFF=[ffmpeg]  Verificando la última versión...
+01_LogCheckingMpv=[mpv]     Verificando la última versión...
+01_LogCheckingMySW=[MPV-SW]  Verificando la última versión...
+01_LogFFUpToDate=[ffmpeg]  Ya está actualizado ({0}).
+01_LogMpvUpToDate=[mpv]     Ya está actualizado ({0}).
+01_LogMySWUpToDate=[MPV-SW]  Ya está actualizado ({0}).
+01_LogFFDownload=[ffmpeg]  Descargando {0}...
+01_LogMpvDownload=[mpv]     Descargando {0}...
+01_LogMySWDownload=[MPV-SW]  Descargando {0}...
+01_LogFFExtracting=[ffmpeg]  Extrayendo ffmpeg.exe y ffplay.exe...
+01_LogMpvExtracting=[mpv]     Extrayendo mpv.exe...
+01_LogMySWExtracting=[MPV-SW]  Extrayendo archivos...
+01_LogFFDone=[ffmpeg]  Instalado. Versión: {0}
+01_LogMpvDone=[mpv]     Instalado. Versión: {0} [{1}]
+01_LogMySWDone=[MPV-SW]  Instalado. Versión: {0}
+01_LogFFError=[ffmpeg]  Error: {0}
+01_LogMpvError=[mpv]     Error: {0}
+01_LogMySWError=[MPV-SW]  Error: {0}
+01_LogAllDone=Todas las operaciones se completaron.
+01_LogFFNotFound=[ffmpeg]  No se encontró el asset essentials en la release.
+01_LogMpvNotFound=[mpv]     No se encontró un asset .7z compatible para la variante '{0}'.
+01_LogMySWNotFound=[MPV-SW]  No se encontró ningún asset .zip en la release.
+01_Log7zError=[7zr]     No se pudo descargar 7zr.exe: {0}
+01_LogApiError=Error de la API de GitHub para {0}: {1}
+01_LogForced=Reinstalación forzada solicitada. Reinstalando todos los componentes.
+01_LogRateLimit=Se alcanzó el límite de la API de GitHub. Agrega data/.github-token.txt o define GITHUB_TOKEN.
+
+# --- Log - extraction / JSON canonization / manual ---
+
+01_Log7zDownloading=[7z] Descargando 7zr.exe (una sola vez)...
+01_LogTarFailedCode=[tar] La extracción falló con el código {0}. Se usará 7zr como alternativa.
+01_LogTarError=[tar] Error de extracción: {0}. Se usará 7zr como alternativa.
+01_Log7zNoExtractor=[7z] No hay un extractor 7z disponible como alternativa.
+01_Log7zFallbackOK=[7z] Extracción exitosa con 7zr.
+01_Log7zFallbackCode=[7z] La extracción con 7zr falló con el código {0}
+01_Log7zFallbackError=[7z] Error de extracción con 7zr: {0}
+01_LogZipError=[zip] Error de extracción: {0}
+01_LogMpvHashMissing=[mpv] Falta el hash. local={0} | online={1}
+01_LogMpvHashMismatch=[mpv] El hash no coincide. local={0} | online={1}
+01_LogMpvJsonCanon=[mpv] JSON actualizado al tag online: {0}
+01_LogFFVersionMissing=[ffmpeg] Falta la versión visible. local={0} | online={1}
+01_LogFFVersionMismatch=[ffmpeg] Las versiones no coinciden. local={0} | online={1}
+01_LogFFJsonCanon=[ffmpeg] JSON actualizado al tag online: {0}
+01_LogExtractRootFolder=[Extract] El ZIP contiene una carpeta raíz: {0}. Se extrae su contenido.
+01_LogExtractRootFiles=[Extract] El ZIP contiene los archivos directamente en la raíz. Se extrae desde la raíz.
+01_LogExtraExtractRootFolder=[Extract] El ZIP de Herramientas Adicionales contiene una carpeta raíz: {0}. Se extrae su contenido.
+01_LogExtraExtractRootFiles=[Extract] El ZIP de Herramientas Adicionales contiene los archivos directamente en la raíz. Se extrae desde la raíz.
+01_LogManualOpening=[manual] Abriendo: {0}
+01_LogManualBrowserFail=[manual] No se pudo abrir el navegador automáticamente.
+
+# --- Error reasons (used as {0}/{1} arguments inside log messages) ---
+
+01_ErrExtractionFailed=Falló la extracción
+01_ErrZipNoFiles=El ZIP no extrajo ningún archivo
+01_ErrZipNoFilesTools=El ZIP no contiene archivos
+01_ErrLatestUnavailable=la última release no está disponible
+01_ErrMpvExeNotFound=no se encontró mpv.exe
+01_ErrDownloadNoFile=la descarga no generó ningún archivo
+01_ErrCopyStagingFailed=falló la copia desde staging
+
+# --- Extra Tools ---
+
+01_ExtraToolsInstalled=Herramientas Adicionales instaladas correctamente.
+01_ExtraToolsNotFound=No se encontró ningún ZIP de TOOLS en la última release.
+01_ExtraToolsAlreadyInstalled=Las Herramientas Adicionales ya están instaladas.
+01_ExtraToolsLogInstall=[ExtraTools] Instalando...
+01_ExtraToolsLogError=[ExtraTools] Error: {0}
+01_ExtraToolsLogDownload=[ExtraTools] Descargando {0}...
+01_ExtraToolsLogExtracting=[ExtraTools] Extrayendo archivos...
+01_ExtraToolsLogNoFiles=[ExtraTools] No se copió ningún archivo.
+
+# --- Clean install ---
+
+01_CleanInstallDoneTitle=Instalación limpia completada
+01_CleanInstallDoneText=La instalación limpia se completó correctamente.`r`n`r`nTus archivos viejos se respaldaron en:`r`n{0}`r`n`r`nCierra y vuelve a abrir el instalador para usar la versión nueva.
+01_CleanInstallLogMoved=[Clean] {0} elementos movidos a {1}
+01_CleanInstallLogNothing=[Clean] No hay nada para mover.
+01_CleanInstallLogFailed=[Clean] No se pudo mover {0}: {1}
+01_CleanInstallLogToolsBackup=[Clean] Se respaldaron {0} archivos de configuración de tools.
+01_CleanInstallLogToolsRestore=[Clean] Se restauraron {0} archivos de configuración de tools.
+01_CleanInstallLogDone=[Clean] Instalación limpia completada. Archivos viejos en: {0}
+01_CleanInstallLogError=[Clean] Error: {0}
+01_CleanInstallLogRestoreFailed=[Clean] No se pudo restaurar {0}: {1}
+01_LogCleanRequested=[Clean] Instalación limpia solicitada. Iniciando el intercambio por etapas.
+01_LogCleanFallback=[Clean] La instalación limpia falló. Se hará una instalación normal.
+
+# ===== 02 - Setup_MSCGUI.ps1 =====
+
+# --- Ventana / Encabezado ---
+02_Title=MPV-SW-Capture - Configuración
+02_AppTitle=Configuración
+02_HeaderSub=Configura tus opciones de captura y grabación.
+02_HeaderNote=Revisa las opciones cuidadosamente antes de aplicar.
+02_FfplayFound=ffplay.exe Encontrado
+02_FfplayNotFound=ffplay.exe No Encontrado
+02_MenuFound=menu.conf Encontrado
+02_MenuNotFound=menu.conf No Encontrado
+
+# --- Tarjeta 1 - Dispositivos ---
+02_S1Title=DISPOSITIVOS
+02_S1VidLbl=Dispositivo de Video:
+02_S1AudLbl=Dispositivo de Audio:
+02_S1ScanBtn=ESCANEAR DISPOSITIVOS
+
+# --- Tarjeta 2 - Formato de Fecha ---
+02_S2Title=FORMATO DE FECHA
+02_S2Opt1=ISO (yyyy-MM-dd)
+02_S2Opt2=EU (dd-MM-yyyy)
+02_S2Opt3=US (MM-dd-yyyy)
+
+# --- Tarjeta 3 - Shaders ---
+02_S3Title=SHADERS
+02_S3Note=Nota: Sharpen y Anti-Aliasing son mutuamente excluyentes.
+02_S3No=No
+02_S3Sharpen=Sharpen
+02_S3AA=Anti-Aliasing (AA)
+
+# --- Tarjeta 4 - Tiempo de Grabación ---
+02_S4Title=TIEMPO DE GRABACIÓN
+02_S4Note=Límite máximo de tiempo de grabación.
+02_S4Opt1=30 Segundos
+02_S4Opt2=60 Segundos
+02_S4Opt3=90 Segundos
+02_S4Opt4=120 Segundos
+
+# --- Tarjeta 5 - Otras Opciones ---
+02_S5Title=OTRAS OPCIONES
+02_S5AudioModeTitle=Modo de Audio:
+02_S5AudioModeWasapi=WASAPI
+02_S5AudioModeFfplay=FFplay
+02_S5Shortcut=Acceso Directo en Escritorio:
+02_S5IccTitle=Perfil de Color ICC:
+02_S5OsdTitle=OSD (On-Screen Display):
+02_S5BorderTitle=Borde de Ventana:
+02_S5AutoCheckTitle=Auto-buscar Actualizaciones:
+02_S5HoverVolumeTitle=Volumen al pasar el ratón:
+02_S5VideoFormatTitle=Formato de Video:
+02_S5No=No
+02_S5Yes=Sí
+02_S5BorderOnly=Solo Borde
+02_S5BorderBoth=Borde + Título
+02_S5BufOpt1=12 ms
+02_S5BufOpt2=20 ms
+02_S5BufOpt3=25 ms
+02_S5BufOpt4=30 ms
+02_S5BufOpt5=50 ms
+02_S5BufOpt6=100 ms
+02_S5VideoFormatAuto=auto
+
+# --- Tarjeta 6 - Opciones de Audio ---
+02_S4AudioTitle=OPCIONES DE AUDIO (WASAPI)
+02_S5PeriodTitle=Periodo:
+02_S5PeriodMin=Mínimo
+02_S5PeriodFund=Fundamental
+02_S5PeriodDef=Predeterminado
+02_S5PeriodMax=Máximo
+02_S5BufferTitle=Tamaño de Búfer:
+02_S5ZeroFillTitle=Zero Fill:
+02_S5ZeroPop=Pop
+02_S5ZeroSilence=Silencio
+
+# --- Tarjeta 7 - Acciones ---
+02_ActionsTitle=ACCIONES
+02_ApplyLangBtn=APLICAR IDIOMA
+02_BtnDefaultOpts=OPCIONES POR DEFECTO
+02_ApplyBtn=APLICAR CONFIGURACIÓN
+
+# --- Estados y Mensajes ---
+02_StatusReady=Listo.
+02_ErrStatus=Error: {0}
+02_ErrLangSave=No se pudo guardar el archivo de idioma.
+02_MenuToLanguage=Idioma cambiado a {0}.
+02_ErrFfplayNotFoundRoot=ffplay.exe no encontrado en la raíz: {0}
+02_ErrScanTimeout=Tiempo de escaneo agotado.
+02_S1Scanning=Escaneando dispositivos...
+02_S1NoDevices=No se encontraron dispositivos.
+02_S1Found=Se encontraron {0} dispositivos de video y {1} de audio.
+02_StatusDefaultsLoaded=Opciones por defecto cargadas.
+02_ErrSelect=Por favor selecciona un dispositivo de video y uno de audio.
+02_DoneStatus=¡Configuración aplicada con éxito!
+02_DoneMsg=La configuración se ha aplicado correctamente.
+02_DoneTitle=Éxito
+02_MsgXamlError=Error de XAML:
+02_MsgErrorTitle=Error
+02_MsgStartupError=Error de inicio:
+
+# --- Apply warnings and partial errors ---
+02_DoneWarnStatus=Configuración aplicada con {0} advertencia(s). Revisa los detalles.
+02_DoneWarnTitle=Aplicado con advertencias
+02_DoneWarnMsg=La configuración se aplicó, pero algunos elementos requieren atención:`r`n`r`n{0}
+02_WarnFileMissing=- Archivo no encontrado, no se actualizó: {0}
+02_WarnShortcutUrl=- No se pudo crear el acceso directo {0}. Se creó un acceso directo .url en su lugar.
+02_ErrApplyPartialMsg={0}`r`n`r`nArchivos ya actualizados antes del error:`r`n{1}
+02_WarnReadSettings=No se pudieron leer los ajustes actuales de: {0}. Se muestran los valores por defecto.

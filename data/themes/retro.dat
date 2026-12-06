@@ -1,0 +1,39 @@
+# Retro theme.
+
+label = Retro
+icon = 👾
+desc = Soft green terminal, muted amber
+
+swatch = panel accent blue green
+
+panel = 11140F
+edge = 262E22
+active = 1D251A
+card = 161B13
+cardedge = 2F3A29
+track = 232B1F
+hi = DDE8CF
+text = B5C4A1
+dim = 879478
+faint = 62705A
+accent = D4A94A
+blue = 7FB6A4
+green = 9CCB7A
+amber = D4A94A
+btn_yellow = D4A94A
+btn_hover = E5BF63
+btn_black = 000000
+dark_red = C45C4A
+close_hover = 9E3D2E
+mute_hover = A8842E
+
+art = gamepad   dx=32  ext=24  y=26  s=0.9
+art = joystick  dx=88  ext=12  y=26
+art = sprite    dx=118  ext=5  y=12  shape=diamond  px=1.4  c=DDE8CF
+art = sprite    dx=134  ext=5  y=34  shape=diamond  px=1.2  c=D4A94A
+art = sprite    dx=160  ext=14  y=22  shape=invader  px=2.2  c=D4A94A
+art = sprite    dx=202  ext=9  y=15  shape=squid  px=2.2  c=7FB6A4
+art = sprite    dx=234  ext=8  y=30  shape=heart  px=2.4  c=C45C4A
+art = sprite    dx=264  ext=7  y=13  shape=diamond  px=2.2  c=DDE8CF
+art = sprite    dx=294  ext=10  y=30  shape=invader  px=1.6  c=9CCB7A
+art = sprite    dx=324  ext=7  y=17  shape=squid  px=1.4  c=D4A94A

@@ -1,9 +1,11 @@
 # StreamMenu_MSC.ps1 - By TyRaS-SW
-# External streamer menu for MPV-SW-Capture
-# Communicates with a running MPV-SW-Capture instance via named pipe IPC.
-# Requires mpv to be launched with --input-ipc-server=\\.\pipe\mpv-sw-capture-socket
+# External streamer menu for MPV-SW-Capture (WPF GUI, IPC over named pipe)
+# Requires mpv launched with --input-ipc-server=\\.\pipe\mpv-sw-capture-socket
+# Translations: EXTAPP_<lang>.dat (keys "02_")
 
 Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
 
 # ============================================================
 # Native interop
@@ -31,7 +33,6 @@ public class StreamMenuNative {
     public const int  ICON_SMALL      = 0;
     public const int  ICON_BIG        = 1;
 
-    // Win32 imports for bringing mpv to the foreground.
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
@@ -59,11 +60,6 @@ public class StreamMenuNative {
     public const int SW_RESTORE = 9;
     public const int SW_SHOW    = 5;
 
-    // Finds the main window of the given process name and brings it to
-    // the foreground. If the window is minimized it is restored first.
-    // Uses AttachThreadInput, the standard workaround for the Windows
-    // foreground lock that otherwise makes SetForegroundWindow silently
-    // fail when called from a background process.
     public static bool BringProcessToForeground(string processName) {
         try {
             System.Diagnostics.Process[] procs =
@@ -98,15 +94,6 @@ public class StreamMenuNative {
 }
 "@
 
-# Native ShellLink COM interop. Supports arguments so the shortcut can
-# point at wscript.exe with the VBS path, avoiding the powershell.exe
-# console window that appears when a console-subsystem exe is used as
-# the shortcut target.
-#
-# Compiled lazily on first use. Skipping this at startup saves
-# ~200-400 ms because Add-Type launches csc.exe as a subprocess for
-# each call. The shortcut button is pressed rarely, so paying the cost
-# on demand is strictly better than paying it on every launch.
 $script:ShortcutCreatorLoaded = $false
 function Initialize-ShortcutCreator {
     if ($script:ShortcutCreatorLoaded) { return }
@@ -246,12 +233,12 @@ function Load-LangDict {
     param([string]$Lang)
     $script:LangDict = @{}
     foreach ($l in @($Lang, "en")) {
-        $file = Join-Path $script:LangDir "STMENU_$l.dat"
+        $file = Join-Path $script:LangDir "EXTAPP_$l.dat"
         if (-not (Test-Path $file)) { continue }
         try {
             $content = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
             foreach ($line in ($content -split "`r?`n")) {
-                $line = $line.Trim()
+                $line = $line.Trim().TrimStart([char]0xFEFF)
                 if ($line -eq "" -or $line.StartsWith("#")) { continue }
                 $eq = $line.IndexOf("=")
                 if ($eq -lt 1) { continue }
@@ -263,9 +250,19 @@ function Load-LangDict {
     }
 }
 
+# Resolve a translation key.
+# Keys used by this app are stored as "02_<Key>"; "shared_<Key>" is also accepted for
+# texts moved to the shared block. If nothing matches, the raw key is returned so the
+# UI still shows something instead of an empty string.
 function T {
     param([string]$Key)
     if ($script:LangDict.ContainsKey($Key)) { return $script:LangDict[$Key] }
+    if ($Key -match '^\d\d_(.+)$') {
+        $base = $Matches[1]
+        foreach ($k in @("shared_$base", "SHARED_$base", $base)) {
+            if ($script:LangDict.ContainsKey($k)) { return $script:LangDict[$k] }
+        }
+    }
     return $Key
 }
 
@@ -291,7 +288,7 @@ function Get-OSDMessage {
 }
 
 # ============================================================
-# menu.conf parser
+# menu.conf parser (CORREGIDO para CROPS)
 # ============================================================
 function Get-MenuItems {
     param([string]$MenuFile, [string]$RootKeyword)
@@ -305,13 +302,30 @@ function Get-MenuItems {
         while ($rest.Length -gt 0 -and ($rest[0] -eq ' ' -or $rest[0] -eq "`t")) {
             $lead += $rest[0]; $rest = $rest.Substring(1)
         }
+        
         if ($lead.Length -eq 0) {
-            $inSection = $false
+            $isHeader = $false
+            $header = ""
             if ($rest -match "([A-Z][A-Z\s]+)\s*$") {
-                if ($matches[1].Trim() -eq $RootKeyword) { $inSection = $true }
+                $header = $matches[1].Trim()
+                $isHeader = $true
+            }
+            
+            if ($isHeader) {
+                if ($header -eq $RootKeyword) {
+                    $inSection = $true
+                } elseif ($inSection -and $RootKeyword -eq "CROPS" -and ($header -eq "NSO" -or $header -eq "Special")) {
+                    # Mantener la sección CROPS activa para leer las subsecciones NSO y Special
+                    $inSection = $true
+                } else {
+                    $inSection = $false
+                }
+            } else {
+                $inSection = $false
             }
             continue
         }
+        
         if (-not $inSection) { continue }
         $parts = $rest -split "`t"
         if ($parts.Count -lt 2) { continue }
@@ -449,11 +463,6 @@ function Connect-Mpv {
             ".", $script:PipeName,
             [System.IO.Pipes.PipeDirection]::InOut,
             [System.IO.Pipes.PipeOptions]::Asynchronous)
-        # 100 ms is enough for the pipe to accept if it exists. A longer
-        # timeout blocks the UI thread on every failed attempt, making the
-        # app feel frozen while disconnected. 100 ms keeps the UI responsive
-        # and is still short enough that the next poll tick (500 ms later)
-        # will succeed within ~1 second after mpv starts listening.
         $p.Connect(100)
         $script:Pipe   = $p
         $script:Reader = New-Object System.IO.StreamReader($p)
@@ -461,10 +470,9 @@ function Connect-Mpv {
         $script:Writer.AutoFlush = $true
         $script:Connected = $true
 
-        # volume is polled in the UI timer, not observed. Same reason as
-        # audio-boost: when observe_property is used on some setups the
-        # initial value never arrives, so the slider stays at its XAML
-        # default until the user interacts with it.
+        # Suscripción en tiempo real a cambios de volumen y audio boost
+        Send-Raw @("observe_property", 1, "volume")
+        Send-Raw @("observe_property", 2, "user-data/audio-boost")
 
         try { $script:PendingRead = $script:Reader.ReadLineAsync() }
         catch { $script:PendingRead = $null }
@@ -479,16 +487,13 @@ function Send-Mpv {
     param([string[]]$Command)
     if (-not (Connect-Mpv)) { return }
     Send-Raw $Command
-    # If the connect just succeeded from a button click (rather than the
-    # poll timer), update the visual state right away so the user sees
-    # "Connected" without waiting for the next poll tick.
-    if ($script:Connected -and $script:StatusText.Text -ne (T "Connected")) {
-        Set-Status (T "Connected") $green
+    if ($script:Connected -and $script:StatusText.Text -ne (T "02_Connected")) {
+        Set-Status (T "02_Connected") $green
     }
 }
 
 # ============================================================
-# Palette
+# Palette (Original StreamMenu Colors)
 # ============================================================
 $bgPanel  = "#141A22"
 $bgCard   = "#1A222C"
@@ -516,21 +521,23 @@ $ICON_VIDEO  = 0xE714
 $ICON_PHOTO  = 0xE91B
 
 # ============================================================
-# XAML
+# XAML (Custom Title Bar + Rounded Corners, Original Colors)
 # ============================================================
 $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MPV-SW-Capture - Stream Menu"
         Width="580" SizeToContent="Height" MaxHeight="1400" MinHeight="600"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanMinimize"
-        Background="$bgPanel"
         Foreground="$textNorm"
-        FontFamily="Segoe UI Emoji, Segoe UI"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI, Meiryo UI"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
+
+        <!-- Rounded Button Base -->
         <Style x:Key="BaseButton" TargetType="Button">
             <Setter Property="Background" Value="$bgCard"/>
             <Setter Property="Foreground" Value="$textHi"/>
@@ -539,17 +546,43 @@ $xaml = @"
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Padding" Value="8,10"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Margin="{TemplateBinding Padding}"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="$blue"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="$amber"/>
+                                <Setter Property="Foreground" Value="#000000"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.4"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Button" BasedOn="{StaticResource BaseButton}"/>
+
+        <!-- Title Bar Buttons (Focus MPV, EN) -->
+        <Style x:Key="TitleBarButton" TargetType="Button">
+            <Setter Property="Background" Value="$bgCard"/>
+            <Setter Property="Foreground" Value="$textHi"/>
+            <Setter Property="BorderBrush" Value="$bgBorder"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -565,8 +598,49 @@ $xaml = @"
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style TargetType="Button" BasedOn="{StaticResource BaseButton}"/>
 
+        <!-- Ghost Button for Window Controls (Min, X) -->
+        <Style x:Key="BtnGhost" TargetType="Button">
+            <Setter Property="Foreground" Value="$textDim"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="$bgCard"/>
+                                <Setter Property="Foreground" Value="$textHi"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BtnGhostClose" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#C0392B"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Specialized Buttons -->
         <Style x:Key="CloseMpvButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="BorderBrush" Value="$red"/>
             <Setter Property="BorderThickness" Value="2"/>
@@ -592,21 +666,13 @@ $xaml = @"
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="6,6"/>
-        </Style>
-        <Style x:Key="LangButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-            <Setter Property="Background" Value="$bgPanel"/>
-            <Setter Property="Foreground" Value="$blue"/>
             <Setter Property="BorderBrush" Value="$blue"/>
-            <Setter Property="BorderThickness" Value="1.5"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Padding" Value="10,6"/>
-            <Setter Property="MinWidth" Value="52"/>
         </Style>
+
         <Style x:Key="LockNormal" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="BorderBrush" Value="#FFFFFF"/>
             <Setter Property="BorderThickness" Value="1.5"/>
-            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Padding" Value="8,14"/>
         </Style>
@@ -615,37 +681,28 @@ $xaml = @"
             <Setter Property="Foreground" Value="#000000"/>
             <Setter Property="BorderBrush" Value="#FFFFFF"/>
             <Setter Property="BorderThickness" Value="2"/>
-            <Setter Property="FontSize" Value="19"/>
+            <Setter Property="FontSize" Value="17"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Padding" Value="8,14"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Margin="{TemplateBinding Padding}"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E8B855"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#C89430"/>
-                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#E8B855"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#C89430"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
         <Style x:Key="OSDNormal" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="BorderBrush" Value="#FFFFFF"/>
             <Setter Property="BorderThickness" Value="1.5"/>
-            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Padding" Value="8,14"/>
         </Style>
@@ -654,33 +711,24 @@ $xaml = @"
             <Setter Property="Foreground" Value="#000000"/>
             <Setter Property="BorderBrush" Value="#FFFFFF"/>
             <Setter Property="BorderThickness" Value="2"/>
-            <Setter Property="FontSize" Value="19"/>
+            <Setter Property="FontSize" Value="17"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Padding" Value="8,14"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Margin="{TemplateBinding Padding}"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#6ABAFF"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#3A8EEF"/>
-                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#6ABAFF"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#3A8EEF"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
         <Style x:Key="ToggleNormal" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="6,12"/>
@@ -696,27 +744,18 @@ $xaml = @"
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Margin="{TemplateBinding Padding}"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E8B855"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#C89430"/>
-                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#E8B855"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#C89430"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
         <Style x:Key="PosButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="FontFamily" Value="Segoe UI Symbol"/>
             <Setter Property="FontSize" Value="20"/>
@@ -726,40 +765,7 @@ $xaml = @"
             <Setter Property="MinHeight" Value="34"/>
         </Style>
 
-        <Style TargetType="Slider">
-            <Setter Property="Height" Value="26"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Slider">
-                        <Grid>
-                            <Border Height="4" CornerRadius="2" Background="$bgCard" VerticalAlignment="Center"/>
-                            <Track x:Name="PART_Track">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge" Opacity="0" Focusable="False"/>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Width="16" Height="16" Focusable="False">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Ellipse Fill="$amber"/>
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge" Opacity="0" Focusable="False"/>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <DataTemplate x:Key="MenuConfItemTemplate">
-            <TextBlock Text="{Binding Label}"/>
-        </DataTemplate>
-
+        <!-- ComboBox -->
         <Style TargetType="ComboBox">
             <Setter Property="Background" Value="$bgCard"/>
             <Setter Property="Foreground" Value="$textHi"/>
@@ -771,63 +777,30 @@ $xaml = @"
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
-                            <Border x:Name="Bd"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="4">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="22"/>
                                     </Grid.ColumnDefinitions>
-                                    <ContentPresenter Grid.Column="0"
-                                                      Margin="10,0,0,0"
-                                                      VerticalAlignment="Center"
-                                                      HorizontalAlignment="Left"
-                                                      Content="{TemplateBinding SelectionBoxItem}"
-                                                      ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                      ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
-                                                      IsHitTestVisible="False"/>
-                                    <Path Grid.Column="1"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Data="M 0 0 L 4 4 L 8 0 Z"
-                                          Fill="$textHi"/>
+                                    <ContentPresenter Grid.Column="0" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                      Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                      ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" IsHitTestVisible="False"/>
+                                    <Path Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 0 0 L 4 4 L 8 0 Z" Fill="$textHi"/>
                                 </Grid>
                             </Border>
-                            <ToggleButton x:Name="ToggleButton"
-                                          Focusable="False"
-                                          Background="Transparent"
-                                          ClickMode="Press"
+                            <ToggleButton x:Name="ToggleButton" Focusable="False" Background="Transparent" ClickMode="Press"
                                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border Background="Transparent"/>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
+                                <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
                             </ToggleButton>
-                            <Popup x:Name="PART_Popup"
-                                   AllowsTransparency="True"
-                                   Placement="Bottom"
-                                   Focusable="False"
-                                   IsOpen="{TemplateBinding IsDropDownOpen}">
-                                <Border Background="$bgCard"
-                                        BorderBrush="$bgBorder"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        MinWidth="{TemplateBinding ActualWidth}"
-                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                    <ScrollViewer>
-                                        <StackPanel IsItemsHost="True"/>
-                                    </ScrollViewer>
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border Background="$bgCard" BorderBrush="$bgBorder" BorderThickness="1" CornerRadius="8" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer><StackPanel IsItemsHost="True"/></ScrollViewer>
                                 </Border>
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="$blue"/>
-                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="$blue"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -842,255 +815,253 @@ $xaml = @"
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Left"
-                                              VerticalAlignment="Center"/>
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="$bgBorder"/>
-                                <Setter Property="Foreground" Value="$textHi"/>
-                            </Trigger>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="$blue"/>
-                                <Setter Property="Foreground" Value="#000000"/>
-                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="$bgBorder"/><Setter Property="Foreground" Value="$textHi"/></Trigger>
+                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="$blue"/><Setter Property="Foreground" Value="#000000"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Slider -->
+        <Style TargetType="Slider">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid>
+                            <Border Height="4" CornerRadius="2" Background="$bgCard" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="16" Height="16" Focusable="False">
+                                        <Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="$amber"/></ControlTemplate></Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="MenuConfItemTemplate">
+            <TextBlock Text="{Binding Label}"/>
+        </DataTemplate>
+
     </Window.Resources>
 
-    <Grid Margin="18">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Border CornerRadius="16" Background="$bgPanel" BorderBrush="$bgBorder" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="0,0,0,18">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Width="4" Background="$amber" Margin="0,0,12,0"/>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="HeaderTitle" Text="STREAM MENU"
-                           FontSize="18" FontWeight="Bold" Foreground="$textHi"/>
-                <TextBlock x:Name="HeaderSubtitle" Text="External control for MPV-SW-Capture"
-                           FontSize="11" Foreground="$textDim"/>
-            </StackPanel>
-            <!-- Focus mpv button, positioned left of the language button. -->
-            <Button x:Name="BtnFocusMpv" Grid.Column="2"
-                    Style="{StaticResource LangButton}"
-                    VerticalAlignment="Center" Margin="12,0,6,0"/>
-            <Button x:Name="BtnLanguage" Grid.Column="3" Content="EN"
-                    Style="{StaticResource LangButton}"
-                    VerticalAlignment="Center" Margin="0,0,0,0"/>
-        </Grid>
-
-        <StackPanel Grid.Row="1" Margin="0,0,0,14">
-            <Grid Margin="0,0,0,6">
-                <TextBlock x:Name="VolumeLabel" Text="VOLUME" FontSize="11" FontWeight="Bold" Foreground="$textHi"/>
-                <TextBlock x:Name="VolumeValue" Text="100%" FontSize="14" FontWeight="Bold" Foreground="$amber" HorizontalAlignment="Right"/>
-            </Grid>
-            <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Value="100" TickFrequency="5" IsSnapToTickEnabled="True"/>
-        </StackPanel>
-
-        <StackPanel Grid.Row="2" Margin="0,0,0,20">
-            <Grid Margin="0,0,0,6">
-                <TextBlock x:Name="BoostLabel" Text="AUDIO BOOST" FontSize="11" FontWeight="Bold" Foreground="$textHi"/>
-                <TextBlock x:Name="BoostValue" Text="100%" FontSize="14" FontWeight="Bold" Foreground="$amber" HorizontalAlignment="Right"/>
-            </Grid>
-            <Slider x:Name="BoostSlider" Minimum="100" Maximum="400" Value="100" TickFrequency="25" IsSnapToTickEnabled="True"/>
-        </StackPanel>
-
-        <Border x:Name="RecStatusBorder" Grid.Row="3" Margin="0,0,0,18"
-                Background="#2A1416" BorderBrush="$red" BorderThickness="1"
-                CornerRadius="4" Padding="12,10" Visibility="Collapsed">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="RecLabelText" Grid.Row="0"
-                           Text="REC" Foreground="$red" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
-                <Grid x:Name="RecProgressGrid" Grid.Row="1" Margin="0,8,0,0" Height="6">
-                    <Border Background="#3A1A1E" CornerRadius="3"/>
-                    <Border x:Name="RecProgressFill" Background="$red" CornerRadius="3"
-                            HorizontalAlignment="Left" Width="0"/>
+            <!-- Custom Title Bar -->
+            <Grid x:Name="titleBar" Grid.Row="0" Background="Transparent">
+                <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+                <Grid Width="18" Height="18" Margin="0,0,10,0">
+                    <Border x:Name="titleIconPlaceholder" CornerRadius="5">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="$blue" Offset="0"/>
+                                <GradientStop Color="$green" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Image x:Name="titleIconImage" Stretch="Uniform" Visibility="Collapsed"/>
                 </Grid>
-                <TextBlock x:Name="RecHintText" Grid.Row="2"
-                           Margin="0,8,0,0" FontSize="11" Foreground="$amber"
-                           TextWrapping="Wrap"/>
-            </Grid>
-        </Border>
-
-        <Border Grid.Row="4" Height="1" Background="$bgBorder" Margin="0,0,0,14"/>
-
-        <UniformGrid Grid.Row="5" Columns="2" Margin="0,0,0,14">
-            <Button x:Name="BtnLockMenu" Margin="0,0,6,0" Style="{StaticResource LockNormal}"/>
-            <Button x:Name="BtnHideOSD" Margin="6,0,0,0" Style="{StaticResource OSDNormal}"/>
-        </UniformGrid>
-
-        <UniformGrid Grid.Row="6" Columns="2" Margin="0,0,0,14">
-            <Button x:Name="BtnOpenMpv"  Margin="0,0,6,0" Style="{StaticResource OpenMpvButton}"/>
-            <Button x:Name="BtnCloseMpv" Margin="6,0,0,0" Style="{StaticResource CloseMpvButton}"/>
-        </UniformGrid>
-
-        <UniformGrid Grid.Row="7" Columns="2" Margin="0,0,0,6">
-            <Button x:Name="BtnScreenshot" Margin="0,0,6,0"/>
-            <Button x:Name="BtnRecord"     Margin="6,0,0,0"/>
-        </UniformGrid>
-
-        <UniformGrid Grid.Row="8" Columns="2" Margin="0,0,0,6">
-            <Button x:Name="BtnInfo"    Margin="0,0,6,0"/>
-            <Button x:Name="BtnShowASS" Margin="6,0,0,0" FontWeight="Bold"/>
-        </UniformGrid>
-
-        <UniformGrid Grid.Row="9" Columns="4" Margin="0,0,0,14">
-            <Button x:Name="BtnAutoICC"    Margin="0,0,4,0" Style="{StaticResource ToggleNormal}"/>
-            <Button x:Name="BtnFullscreen" Margin="4,0,4,0" Style="{StaticResource ToggleNormal}"/>
-            <Button x:Name="BtnOnTop"      Margin="4,0,4,0" Style="{StaticResource ToggleNormal}"/>
-            <Button x:Name="BtnClean"      Margin="4,0,0,0" Style="{StaticResource DangerToggle}"/>
-        </UniformGrid>
-
-        <Grid Grid.Row="10" Margin="0,0,0,14">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Grid Grid.Column="0" Margin="0,0,14,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" x:Name="WindowPositionLabel" Text="WINDOW POSITION"
-                           FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
-                <UniformGrid Grid.Row="1" Columns="3" Rows="3">
-                    <Button x:Name="BtnPosNW" Content="&#x2196;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosN"  Content="&#x2191;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosNE" Content="&#x2197;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosW"  Content="&#x2190;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosC"  Content="&#x25A0;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosE"  Content="&#x2192;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosSW" Content="&#x2199;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosS"  Content="&#x2193;" Margin="1" Style="{StaticResource PosButton}"/>
-                    <Button x:Name="BtnPosSE" Content="&#x2198;" Margin="1" Style="{StaticResource PosButton}"/>
-                </UniformGrid>
-                <!-- Fill Screen and Fit Full are stacked with manual spacing
-                     so Fill Screen sits at the same vertical level as the
-                     CROPS combo, and Fit Full sits at the BEZELS combo
-                     level. Height="30" matches the ComboBox height so the
-                     buttons look like siblings of the combos on the right. -->
-                <StackPanel Grid.Row="2" VerticalAlignment="Top">
-                    <Button x:Name="BtnFillScreen" Margin="1,5,1,0"
-                            Height="30" Padding="6,0"
-                            Style="{StaticResource ToggleNormal}"/>
-                    <Button x:Name="BtnFitFull" Margin="1,27,1,0"
-                            Height="30" Padding="6,0"
-                            Style="{StaticResource ToggleNormal}"/>
+                    <TextBlock x:Name="HeaderTitle" Text="STREAM MENU" FontSize="12" FontWeight="SemiBold" Foreground="$textNorm" VerticalAlignment="Center"/>
+                </StackPanel>
+                
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Button x:Name="BtnFocusMpv" Style="{StaticResource TitleBarButton}" Padding="10,4" Margin="0,0,6,0" FontSize="11.5" FontWeight="SemiBold"/>
+                    <Button x:Name="BtnLanguage" Content="EN" Style="{StaticResource TitleBarButton}" Width="46" Height="28" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                    <Button x:Name="BtnMin" Style="{StaticResource BtnGhost}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE921;"/>
+                    <Button x:Name="BtnX" Style="{StaticResource BtnGhostClose}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE8BB;"/>
                 </StackPanel>
             </Grid>
-            <Grid Grid.Column="1" VerticalAlignment="Top">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <TextBlock Grid.Row="0" x:Name="ShaderLabel" Text="SHADER"
-                           FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
-                <Grid Grid.Row="1" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="ComboShaders" Grid.Column="0" Margin="0,0,6,0"
-                              ItemTemplate="{StaticResource MenuConfItemTemplate}"
-                              VerticalAlignment="Top"/>
-                    <Button x:Name="BtnApplyShaders" Grid.Column="1" MinWidth="64"
-                            VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
+
+            <!-- Main Content -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,0,0,15">
+                <Grid Margin="18,4,18,15">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                        <TextBlock x:Name="HeaderSubtitle" Text="External control for MPV-SW-Capture" FontSize="11" Foreground="$textDim"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Margin="0,0,0,14">
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock x:Name="VolumeLabel" Text="VOLUME" FontSize="11" FontWeight="Bold" Foreground="$textHi"/>
+                            <TextBlock x:Name="VolumeValue" Text="100%" FontSize="14" FontWeight="Bold" Foreground="$amber" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Value="100" TickFrequency="5" IsSnapToTickEnabled="True"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" Margin="0,0,0,20">
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock x:Name="BoostLabel" Text="AUDIO BOOST" FontSize="11" FontWeight="Bold" Foreground="$textHi"/>
+                            <TextBlock x:Name="BoostValue" Text="100%" FontSize="14" FontWeight="Bold" Foreground="$amber" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Slider x:Name="BoostSlider" Minimum="100" Maximum="400" Value="100" TickFrequency="25" IsSnapToTickEnabled="True"/>
+                    </StackPanel>
+
+                    <Border x:Name="RecStatusBorder" Grid.Row="3" Margin="0,0,0,18"
+                            Background="#2A1416" BorderBrush="$red" BorderThickness="1"
+                            CornerRadius="8" Padding="12,10" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="RecLabelText" Grid.Row="0" Text="REC" Foreground="$red" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
+                            <Grid x:Name="RecProgressGrid" Grid.Row="1" Margin="0,8,0,0" Height="6">
+                                <Border Background="#3A1A1E" CornerRadius="3"/>
+                                <Border x:Name="RecProgressFill" Background="$red" CornerRadius="3" HorizontalAlignment="Left" Width="0"/>
+                            </Grid>
+                            <TextBlock x:Name="RecHintText" Grid.Row="2" Margin="0,8,0,0" FontSize="11" Foreground="$amber" TextWrapping="Wrap"/>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="4" Height="1" Background="$bgBorder" Margin="0,0,0,14"/>
+
+                    <UniformGrid Grid.Row="5" Columns="2" Margin="0,0,0,14">
+                        <Button x:Name="BtnLockMenu" Margin="0,0,6,0" Style="{StaticResource LockNormal}"/>
+                        <Button x:Name="BtnHideOSD" Margin="6,0,0,0" Style="{StaticResource OSDNormal}"/>
+                    </UniformGrid>
+
+                    <UniformGrid Grid.Row="6" Columns="2" Margin="0,0,0,14">
+                        <Button x:Name="BtnOpenMpv"  Margin="0,0,6,0" Style="{StaticResource OpenMpvButton}"/>
+                        <Button x:Name="BtnCloseMpv" Margin="6,0,0,0" Style="{StaticResource CloseMpvButton}"/>
+                    </UniformGrid>
+
+                    <UniformGrid Grid.Row="7" Columns="2" Margin="0,0,0,6">
+                        <Button x:Name="BtnScreenshot" Margin="0,0,6,0"/>
+                        <Button x:Name="BtnRecord"     Margin="6,0,0,0"/>
+                    </UniformGrid>
+
+                    <UniformGrid Grid.Row="8" Columns="2" Margin="0,0,0,6">
+                        <Button x:Name="BtnInfo"    Margin="0,0,6,0"/>
+                        <Button x:Name="BtnShowASS" Margin="6,0,0,0" FontWeight="Bold"/>
+                    </UniformGrid>
+
+                    <UniformGrid Grid.Row="9" Columns="4" Margin="0,0,0,14">
+                        <Button x:Name="BtnAutoICC"    Margin="0,0,4,0" Style="{StaticResource ToggleNormal}"/>
+                        <Button x:Name="BtnFullscreen" Margin="4,0,4,0" Style="{StaticResource ToggleNormal}"/>
+                        <Button x:Name="BtnOnTop"      Margin="4,0,4,0" Style="{StaticResource ToggleNormal}"/>
+                        <Button x:Name="BtnClean"      Margin="4,0,0,0" Style="{StaticResource DangerToggle}"/>
+                    </UniformGrid>
+
+                    <Grid Grid.Row="10" Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" Margin="0,0,14,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" x:Name="WindowPositionLabel" Text="WINDOW POSITION" FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
+                            <UniformGrid Grid.Row="1" Columns="3" Rows="3">
+                                <Button x:Name="BtnPosNW" Content="&#x2196;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosN"  Content="&#x2191;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosNE" Content="&#x2197;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosW"  Content="&#x2190;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosC"  Content="&#x25A0;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosE"  Content="&#x2192;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosSW" Content="&#x2199;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosS"  Content="&#x2193;" Margin="1" Style="{StaticResource PosButton}"/>
+                                <Button x:Name="BtnPosSE" Content="&#x2198;" Margin="1" Style="{StaticResource PosButton}"/>
+                            </UniformGrid>
+                            <StackPanel Grid.Row="2" VerticalAlignment="Top">
+                                <Button x:Name="BtnFillScreen" Margin="1,5,1,0" Height="30" Padding="6,0" Style="{StaticResource ToggleNormal}"/>
+                                <Button x:Name="BtnFitFull" Margin="1,27,1,0" Height="30" Padding="6,0" Style="{StaticResource ToggleNormal}"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Grid.Column="1" VerticalAlignment="Top">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" x:Name="ShaderLabel" Text="SHADER" FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
+                            <Grid Grid.Row="1" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ComboShaders" Grid.Column="0" Margin="0,0,6,0" ItemTemplate="{StaticResource MenuConfItemTemplate}" VerticalAlignment="Top"/>
+                                <Button x:Name="BtnApplyShaders" Grid.Column="1" MinWidth="64" VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
+                            </Grid>
+                            <TextBlock Grid.Row="2" x:Name="ShapesLabel" Text="SHAPES" FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
+                            <Grid Grid.Row="3" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ComboShapes" Grid.Column="0" Margin="0,0,6,0" ItemTemplate="{StaticResource MenuConfItemTemplate}" VerticalAlignment="Top"/>
+                                <Button x:Name="BtnApplyShapes" Grid.Column="1" MinWidth="64" VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
+                            </Grid>
+                            <TextBlock Grid.Row="4" x:Name="CropsLabel" Text="CROPS" FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
+                            <Grid Grid.Row="5" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ComboCrops" Grid.Column="0" Margin="0,0,6,0" ItemTemplate="{StaticResource MenuConfItemTemplate}" VerticalAlignment="Top"/>
+                                <Button x:Name="BtnApplyCrops" Grid.Column="1" MinWidth="64" VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
+                            </Grid>
+                            <TextBlock Grid.Row="6" x:Name="BezelsLabel" Text="BEZELS" FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
+                            <Grid Grid.Row="7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ComboBezels" Grid.Column="0" Margin="0,0,6,0" ItemTemplate="{StaticResource MenuConfItemTemplate}" VerticalAlignment="Top"/>
+                                <Button x:Name="BtnApplyBezels" Grid.Column="1" MinWidth="64" VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+
+                    <UniformGrid Grid.Row="11" Columns="2" Margin="0,0,0,6">
+                        <Button x:Name="BtnOpenRecordings"  Margin="0,0,6,0"/>
+                        <Button x:Name="BtnOpenScreenshots" Margin="6,0,0,0"/>
+                    </UniformGrid>
+
+                    <UniformGrid Grid.Row="12" Columns="2" Margin="0,0,0,14">
+                        <Button x:Name="BtnCreateShortcut" Margin="0,0,6,0"/>
+                        <Button x:Name="BtnOpenTools"      Margin="6,0,0,0"/>
+                    </UniformGrid>
+
+                    <!-- Status & Log -->
+                    <Grid Grid.Row="13" Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,4">
+                            <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$red" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="StatusText" Text="Connecting..." FontSize="11" Foreground="$textDim" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="LogText" Grid.Row="1" Text="" FontSize="11" Foreground="$amber" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
                 </Grid>
-                <TextBlock Grid.Row="2" x:Name="ShapesLabel" Text="SHAPES"
-                           FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
-                <Grid Grid.Row="3" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="ComboShapes" Grid.Column="0" Margin="0,0,6,0"
-                              ItemTemplate="{StaticResource MenuConfItemTemplate}"
-                              VerticalAlignment="Top"/>
-                    <Button x:Name="BtnApplyShapes" Grid.Column="1" MinWidth="64"
-                            VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
-                </Grid>
-                <TextBlock Grid.Row="4" x:Name="CropsLabel" Text="CROPS"
-                           FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
-                <Grid Grid.Row="5" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="ComboCrops" Grid.Column="0" Margin="0,0,6,0"
-                              ItemTemplate="{StaticResource MenuConfItemTemplate}"
-                              VerticalAlignment="Top"/>
-                    <Button x:Name="BtnApplyCrops" Grid.Column="1" MinWidth="64"
-                            VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
-                </Grid>
-                <TextBlock Grid.Row="6" x:Name="BezelsLabel" Text="BEZELS"
-                           FontSize="11" FontWeight="Bold" Foreground="$textHi" Margin="0,0,0,4"/>
-                <Grid Grid.Row="7">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="ComboBezels" Grid.Column="0" Margin="0,0,6,0"
-                              ItemTemplate="{StaticResource MenuConfItemTemplate}"
-                              VerticalAlignment="Top"/>
-                    <Button x:Name="BtnApplyBezels" Grid.Column="1" MinWidth="64"
-                            VerticalAlignment="Top" Style="{StaticResource ApplyButton}"/>
-                </Grid>
-            </Grid>
+            </ScrollViewer>
         </Grid>
-
-        <UniformGrid Grid.Row="11" Columns="2" Margin="0,0,0,6">
-            <Button x:Name="BtnOpenRecordings"  Margin="0,0,6,0"/>
-            <Button x:Name="BtnOpenScreenshots" Margin="6,0,0,0"/>
-        </UniformGrid>
-
-        <UniformGrid Grid.Row="12" Columns="2" Margin="0,0,0,14">
-            <Button x:Name="BtnCreateShortcut" Margin="0,0,6,0"/>
-            <Button x:Name="BtnOpenTools"      Margin="6,0,0,0"/>
-        </UniformGrid>
-
-        <Grid Grid.Row="13" Margin="0,4,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left">
-                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$red"
-                         VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBlock x:Name="StatusText" Text="Connecting..." FontSize="11"
-                           Foreground="$textDim" VerticalAlignment="Center"/>
-            </StackPanel>
-            <TextBlock x:Name="LogText" Grid.Column="1" Text="" FontSize="11" Foreground="$amber"
-                       HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        </Grid>
-    </Grid>
+    </Border>
 </Window>
 "@
 
@@ -1106,10 +1077,25 @@ try {
 # ============================================================
 # Window icon (title bar + taskbar)
 # ============================================================
+$script:AppIcon = $null
 if (Test-Path $script:IconPath) {
     try {
-        $iconUri = New-Object System.Uri($script:IconPath)
-        $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create($iconUri)
+        $stream = [System.IO.File]::OpenRead($script:IconPath)
+        try {
+            $decoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder (
+                $stream,
+                [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,
+                [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+            )
+            $frames = @($decoder.Frames)
+            if ($frames.Count -gt 0) {
+                # Frame más cercano a 32×32: nítido en la taskbar y en la barra de título a 18 px
+                $best = $frames | Sort-Object { [math]::Abs($_.PixelWidth - 32) } | Select-Object -First 1
+                if ($best.CanFreeze) { $best.Freeze() }
+                $script:AppIcon = $best
+                $window.Icon = $best
+            }
+        } finally { $stream.Dispose() }
     } catch { }
 }
 
@@ -1141,6 +1127,12 @@ function Apply-TaskbarIcon {
 # ============================================================
 # Element references
 # ============================================================
+$script:TitleBar            = $window.FindName("titleBar")
+$script:BtnMin              = $window.FindName("BtnMin")
+$script:BtnX                = $window.FindName("BtnX")
+$script:TitleIconPlaceholder = $window.FindName("titleIconPlaceholder")
+$script:TitleIconImage       = $window.FindName("titleIconImage")
+
 $script:HeaderTitle         = $window.FindName("HeaderTitle")
 $script:HeaderSubtitle      = $window.FindName("HeaderSubtitle")
 $script:BtnLanguage         = $window.FindName("BtnLanguage")
@@ -1297,10 +1289,10 @@ function Set-LockButtonState {
     param([bool]$Locked)
     $script:LastLockBool = $Locked
     if ($Locked) {
-        $script:LockButton.Content = New-IconText -IconCode $ICON_UNLOCK -Label (T "UnlockMenu")
+        $script:LockButton.Content = New-IconText -IconCode $ICON_UNLOCK -Label (T "02_UnlockMenu")
         $script:LockButton.Style = $script:StyleLockActive
     } else {
-        $script:LockButton.Content = New-IconText -IconCode $ICON_LOCK -Label (T "LockMenu")
+        $script:LockButton.Content = New-IconText -IconCode $ICON_LOCK -Label (T "02_LockMenu")
         $script:LockButton.Style = $script:StyleLockNormal
     }
 }
@@ -1309,59 +1301,59 @@ function Set-OSDButtonState {
     param([bool]$Hidden)
     $script:LastOSDHidden = $Hidden
     if ($Hidden) {
-        $script:OSDButton.Content = New-IconText -IconCode $ICON_VIEW -Label (T "ShowOSD")
+        $script:OSDButton.Content = New-IconText -IconCode $ICON_VIEW -Label (T "02_ShowOSD")
         $script:OSDButton.Style = $script:StyleOSDActive
     } else {
-        $script:OSDButton.Content = New-IconText -IconCode $ICON_HIDE -Label (T "HideOSD")
+        $script:OSDButton.Content = New-IconText -IconCode $ICON_HIDE -Label (T "02_HideOSD")
         $script:OSDButton.Style = $script:StyleOSDNormal
     }
 }
 
 function Refresh-AllTexts {
-    $script:HeaderTitle.Text = T "StreamMenuTitle"
-    $script:HeaderSubtitle.Text = T "StreamMenuSubtitle"
+    $script:HeaderTitle.Text = T "02_StreamMenuTitle"
+    $script:HeaderSubtitle.Text = T "02_StreamMenuSubtitle"
     $script:BtnLanguage.Content = $script:CurrentLang.ToUpper()
 
-    $script:VolumeLabel.Text = T "Volume"
-    $script:BoostLabel.Text = T "AudioBoost"
+    $script:VolumeLabel.Text = T "02_Volume"
+    $script:BoostLabel.Text = T "02_AudioBoost"
 
     Set-LockButtonState -Locked $script:LastLockBool
     Set-OSDButtonState -Hidden $script:LastOSDHidden
 
-    $script:BtnScreenshot.Content = New-IconText -IconCode $ICON_CAMERA -Label (T "Screenshot")
-    $script:BtnRecord.Content     = New-IconText -IconCode $ICON_RECORD -Label (T "Record")
-    $script:BtnClean.Content      = New-IconText -IconCode $ICON_TRASH  -Label (T "CleanALL")
-    $script:BtnOpenMpv.Content    = New-IconText -IconCode $ICON_OPEN   -Label (T "OpenMPV")
-    $script:BtnCloseMpv.Content   = New-IconText -IconCode $ICON_CLOSE  -Label (T "CloseMPV")
-    $script:BtnCreateShortcut.Content = New-IconText -IconCode $ICON_LINK   -Label (T "CreateShortcut")
-    $script:BtnOpenTools.Content      = New-IconText -IconCode $ICON_FOLDER -Label (T "OpenTools")
-    $script:BtnOpenRecordings.Content  = New-IconText -IconCode $ICON_VIDEO -Label (T "OpenRecordings")
-    $script:BtnOpenScreenshots.Content = New-IconText -IconCode $ICON_PHOTO -Label (T "OpenScreenshots")
+    $script:BtnScreenshot.Content = New-IconText -IconCode $ICON_CAMERA -Label (T "02_Screenshot")
+    $script:BtnRecord.Content     = New-IconText -IconCode $ICON_RECORD -Label (T "02_Record")
+    $script:BtnClean.Content      = New-IconText -IconCode $ICON_TRASH  -Label (T "02_CleanALL")
+    $script:BtnOpenMpv.Content    = New-IconText -IconCode $ICON_OPEN   -Label (T "02_OpenMPV")
+    $script:BtnCloseMpv.Content   = New-IconText -IconCode $ICON_CLOSE  -Label (T "02_CloseMPV")
+    $script:BtnCreateShortcut.Content = New-IconText -IconCode $ICON_LINK   -Label (T "02_CreateShortcut")
+    $script:BtnOpenTools.Content      = New-IconText -IconCode $ICON_FOLDER -Label (T "02_OpenTools")
+    $script:BtnOpenRecordings.Content  = New-IconText -IconCode $ICON_VIDEO -Label (T "02_OpenRecordings")
+    $script:BtnOpenScreenshots.Content = New-IconText -IconCode $ICON_PHOTO -Label (T "02_OpenScreenshots")
 
-    $script:BtnInfo.Content    = T "InfoStream"
-    $script:BtnShowASS.Content = T "ShowMenu"
-    $script:BtnFocusMpv.Content = T "FocusMPV"
+    $script:BtnInfo.Content    = T "02_InfoStream"
+    $script:BtnShowASS.Content = T "02_ShowMenu"
+    $script:BtnFocusMpv.Content = T "02_FocusMPV"
 
     Set-ToggleButtonState -Button $script:TglAutoICC    -On ($script:Props["icc-profile-auto"] -eq $true) `
-        -LabelOn (T "AutoICCOn")    -LabelOff (T "AutoICC")
+        -LabelOn (T "02_AutoICCOn")    -LabelOff (T "02_AutoICC")
     Set-ToggleButtonState -Button $script:TglFullscreen -On ($script:Props["fullscreen"] -eq $true) `
-        -LabelOn (T "FullscreenOn") -LabelOff (T "Fullscreen")
+        -LabelOn (T "02_FullscreenOn") -LabelOff (T "02_Fullscreen")
     Set-ToggleButtonState -Button $script:TglOnTop      -On ($script:Props["ontop"] -eq $true) `
-        -LabelOn (T "OnTopOn")      -LabelOff (T "OnTop")
+        -LabelOn (T "02_OnTopOn")      -LabelOff (T "02_OnTop")
     Set-ToggleButtonState -Button $script:TglFitFull    -On ($script:Props["user-data/bezel_fit"] -eq "fill") `
-        -LabelOn (T "FitFullOn")    -LabelOff (T "FitFull")
+        -LabelOn (T "02_FitFullOn")    -LabelOff (T "02_FitFull")
     Set-ToggleButtonState -Button $script:TglFillScreen -On ($script:Props["keepaspect"] -eq $false) `
-        -LabelOn (T "FillScreenOn") -LabelOff (T "FillScreen")
+        -LabelOn (T "02_FillScreenOn") -LabelOff (T "02_FillScreen")
 
-    $script:WindowPositionLabel.Text = T "WindowPosition"
-    $script:ShaderLabel.Text = T "Shader"
-    $script:ShapesLabel.Text = T "Shapes"
-    $script:CropsLabel.Text  = T "Crops"
-    $script:BezelsLabel.Text = T "Bezels"
-    $script:BtnApplyShaders.Content = T "Apply"
-    $script:BtnApplyShapes.Content  = T "Apply"
-    $script:BtnApplyCrops.Content   = T "Apply"
-    $script:BtnApplyBezels.Content  = T "Apply"
+    $script:WindowPositionLabel.Text = T "02_WindowPosition"
+    $script:ShaderLabel.Text = T "02_Shader"
+    $script:ShapesLabel.Text = T "02_Shapes"
+    $script:CropsLabel.Text  = T "02_Crops"
+    $script:BezelsLabel.Text = T "02_Bezels"
+    $script:BtnApplyShaders.Content = T "02_Apply"
+    $script:BtnApplyShapes.Content  = T "02_Apply"
+    $script:BtnApplyCrops.Content   = T "02_Apply"
+    $script:BtnApplyBezels.Content  = T "02_Apply"
 }
 
 function Populate-Combos {
@@ -1374,6 +1366,13 @@ function Populate-Combos {
     $script:ComboBezels.ItemsSource  = Get-MenuItems -MenuFile $script:MenuConfPath -RootKeyword "BEZELS"
     $script:ComboBezels.SelectedIndex = -1
 }
+
+# ============================================================
+# Window dragging and controls
+# ============================================================
+$script:TitleBar.Add_MouseLeftButtonDown({ try { $window.DragMove() } catch {} })
+$script:BtnMin.Add_Click({ $window.WindowState = 'Minimized' })
+$script:BtnX.Add_Click({ $window.Close() })
 
 # ============================================================
 # Slider handlers
@@ -1417,8 +1416,8 @@ $script:BoostSlider.Add_ValueChanged({
 # ============================================================
 $window.FindName("BtnScreenshot").Add_Click({
     Send-Mpv @("screenshot") | Out-Null
-    Set-Status (T "Screenshot") $green
-    Set-Log (T "ScreenshotSaved")
+    Set-Status (T "02_Screenshot") $green
+    Set-Log (T "02_ScreenshotSaved")
 })
 
 $window.FindName("BtnRecord").Add_Click({
@@ -1427,7 +1426,7 @@ $window.FindName("BtnRecord").Add_Click({
         return
     }
     Send-Mpv @("script-message-to", "autocompress", "force-toggle-record") | Out-Null
-    Set-Status (T "RecordToggled") $green
+    Set-Status (T "02_RecordToggled") $green
 })
 
 $window.FindName("BtnClean").Add_Click({
@@ -1444,8 +1443,8 @@ $window.FindName("BtnClean").Add_Click({
     Send-Mpv @("set_property", "title-bar", "no") | Out-Null
     Send-Mpv @("set_property", "ontop", "no") | Out-Null
     Send-Mpv @("set_property", "video-aspect-override", "16:9") | Out-Null
-    Set-Status (T "CleanALL") $green
-    Set-Log (T "CleanALLApplied")
+    Set-Status (T "02_CleanALL") $green
+    Set-Log (T "02_CleanALLApplied")
 })
 
 $window.FindName("BtnLockMenu").Add_Click({
@@ -1471,7 +1470,7 @@ $window.FindName("BtnAutoICC").Add_Click({
     $current = ($script:Props["icc-profile-auto"] -eq $true)
     $now = -not $current
     Set-ToggleButtonState -Button $script:TglAutoICC -On $now `
-        -LabelOn (T "AutoICCOn") -LabelOff (T "AutoICC")
+        -LabelOn (T "02_AutoICCOn") -LabelOff (T "02_AutoICC")
     $script:LastAutoICC = $now
     $script:Props["icc-profile-auto"] = $now
     $script:LastIccClick = [DateTime]::Now
@@ -1482,7 +1481,7 @@ $window.FindName("BtnFullscreen").Add_Click({
     $current = ($script:Props["fullscreen"] -eq $true)
     $now = -not $current
     Set-ToggleButtonState -Button $script:TglFullscreen -On $now `
-        -LabelOn (T "FullscreenOn") -LabelOff (T "Fullscreen")
+        -LabelOn (T "02_FullscreenOn") -LabelOff (T "02_Fullscreen")
     $script:LastFullscr = $now
     $script:Props["fullscreen"] = $now
     $script:LastFsClick = [DateTime]::Now
@@ -1493,22 +1492,19 @@ $window.FindName("BtnOnTop").Add_Click({
     $current = ($script:Props["ontop"] -eq $true)
     $now = -not $current
     Set-ToggleButtonState -Button $script:TglOnTop -On $now `
-        -LabelOn (T "OnTopOn") -LabelOff (T "OnTop")
+        -LabelOn (T "02_OnTopOn") -LabelOff (T "02_OnTop")
     $script:LastOnTop = $now
     $script:Props["ontop"] = $now
     $script:LastOtClick = [DateTime]::Now
 })
 
-# Fill screen toggle. Mirrors the menu.conf entry:
-#   ▢ Fill Screen (Fullscreen)  cycle-values keepaspect yes no
-# The button is "on" when keepaspect is off (fill screen active).
 $window.FindName("BtnFillScreen").Add_Click({
     Send-Mpv @("cycle-values", "keepaspect", "yes", "no") | Out-Null
     $on = -not ($script:LastFillScreen -eq $true)
     $script:LastFillScreen = $on
-    $script:Props["keepaspect"] = (-not $on)   # keepaspect yes when button off
+    $script:Props["keepaspect"] = (-not $on)
     Set-ToggleButtonState -Button $script:TglFillScreen -On $on `
-        -LabelOn (T "FillScreenOn") -LabelOff (T "FillScreen")
+        -LabelOn (T "02_FillScreenOn") -LabelOff (T "02_FillScreen")
     $script:LastFs2Click = [DateTime]::Now
 })
 
@@ -1516,83 +1512,65 @@ $window.FindName("BtnFitFull").Add_Click({
     Send-Mpv @("script-message", "bezel-fill-toggle") | Out-Null
     $now = ($script:LastFitFull -ne "fill")
     Set-ToggleButtonState -Button $script:TglFitFull -On $now `
-        -LabelOn (T "FitFullOn") -LabelOff (T "FitFull")
+        -LabelOn (T "02_FitFullOn") -LabelOff (T "02_FitFull")
     $script:LastFitFull = if ($now) { "fill" } else { "fit" }
     $script:Props["user-data/bezel_fit"] = $script:LastFitFull
     $script:LastFitClick = [DateTime]::Now
 })
 
-# Focus mpv handler. Moved to the header area but the logic is unchanged.
 $window.FindName("BtnFocusMpv").Add_Click({
-    # Ask mpv to restore itself first. mpv manages its own window state,
-    # so letting it handle un-minimize avoids fighting it with ShowWindow.
     Send-Mpv @("set_property", "window-minimized", "no") | Out-Null
-
-    # Then bring the window to the foreground via Win32. This handles the
-    # case where mpv is behind other windows but not minimized, and it
-    # works around the Windows foreground lock using AttachThreadInput.
     $ok = [StreamMenuNative]::BringProcessToForeground("mpv")
     if ($ok) {
-        Set-Status (T "MPVFocused") $green
-        Set-Log    (T "MPVFocused")
+        Set-Status (T "02_MPVFocused") $green
+        Set-Log    (T "02_MPVFocused")
     } else {
-        Set-Log (T "MPVFocusFailed")
+        Set-Log (T "02_MPVFocusFailed")
     }
 })
 
 $window.FindName("BtnShowASS").Add_Click({
     Send-Mpv @("script-message", "toggle-overlay") | Out-Null
-    Set-Status (T "ASSMenuToggled") $green
+    Set-Status (T "02_ASSMenuToggled") $green
 })
 
 $window.FindName("BtnInfo").Add_Click({
     Send-Mpv @("script-message", "toggle-stats") | Out-Null
-    Set-Status (T "InfoToggled") $green
+    Set-Status (T "02_InfoToggled") $green
 })
 
-$window.FindName("BtnPosNW").Add_Click({ Send-Mpv @("set", "geometry", "0%:0%")     | Out-Null; Set-Log (T "PosTopLeft") })
-$window.FindName("BtnPosN").Add_Click({  Send-Mpv @("set", "geometry", "50%:0%")    | Out-Null; Set-Log (T "PosTopCenter") })
-$window.FindName("BtnPosNE").Add_Click({ Send-Mpv @("set", "geometry", "100%:0%")   | Out-Null; Set-Log (T "PosTopRight") })
-$window.FindName("BtnPosW").Add_Click({  Send-Mpv @("set", "geometry", "0%:50%")    | Out-Null; Set-Log (T "PosCenterLeft") })
-$window.FindName("BtnPosC").Add_Click({  Send-Mpv @("set", "geometry", "50%:50%")   | Out-Null; Set-Log (T "PosCenter") })
-$window.FindName("BtnPosE").Add_Click({  Send-Mpv @("set", "geometry", "100%:50%")  | Out-Null; Set-Log (T "PosCenterRight") })
-$window.FindName("BtnPosSW").Add_Click({ Send-Mpv @("set", "geometry", "0%:100%")   | Out-Null; Set-Log (T "PosBottomLeft") })
-$window.FindName("BtnPosS").Add_Click({  Send-Mpv @("set", "geometry", "50%:100%")  | Out-Null; Set-Log (T "PosBottomCenter") })
-$window.FindName("BtnPosSE").Add_Click({ Send-Mpv @("set", "geometry", "100%:100%") | Out-Null; Set-Log (T "PosBottomRight") })
+$window.FindName("BtnPosNW").Add_Click({ Send-Mpv @("set", "geometry", "0%:0%")     | Out-Null; Set-Log (T "02_PosTopLeft") })
+$window.FindName("BtnPosN").Add_Click({  Send-Mpv @("set", "geometry", "50%:0%")    | Out-Null; Set-Log (T "02_PosTopCenter") })
+$window.FindName("BtnPosNE").Add_Click({ Send-Mpv @("set", "geometry", "100%:0%")   | Out-Null; Set-Log (T "02_PosTopRight") })
+$window.FindName("BtnPosW").Add_Click({  Send-Mpv @("set", "geometry", "0%:50%")    | Out-Null; Set-Log (T "02_PosCenterLeft") })
+$window.FindName("BtnPosC").Add_Click({  Send-Mpv @("set", "geometry", "50%:50%")   | Out-Null; Set-Log (T "02_PosCenter") })
+$window.FindName("BtnPosE").Add_Click({  Send-Mpv @("set", "geometry", "100%:50%")  | Out-Null; Set-Log (T "02_PosCenterRight") })
+$window.FindName("BtnPosSW").Add_Click({ Send-Mpv @("set", "geometry", "0%:100%")   | Out-Null; Set-Log (T "02_PosBottomLeft") })
+$window.FindName("BtnPosS").Add_Click({  Send-Mpv @("set", "geometry", "50%:100%")  | Out-Null; Set-Log (T "02_PosBottomCenter") })
+$window.FindName("BtnPosSE").Add_Click({ Send-Mpv @("set", "geometry", "100%:100%") | Out-Null; Set-Log (T "02_PosBottomRight") })
 
 $window.FindName("BtnOpenRecordings").Add_Click({
     $path = Join-Path $script:RootDir "_record"
     if (Test-Path $path) {
         Start-Process -FilePath "explorer.exe" -ArgumentList "`"$path`""
-        Set-Log (T "OpenedRecordings")
-    } else { Set-Log (T "RecordingsNotFound") }
+        Set-Log (T "02_OpenedRecordings")
+    } else { Set-Log (T "02_RecordingsNotFound") }
 })
 
 $window.FindName("BtnOpenScreenshots").Add_Click({
     $path = Join-Path $script:RootDir "_screenshots"
     if (Test-Path $path) {
         Start-Process -FilePath "explorer.exe" -ArgumentList "`"$path`""
-        Set-Log (T "OpenedScreenshots")
-    } else { Set-Log (T "ScreenshotsNotFound") }
+        Set-Log (T "02_OpenedScreenshots")
+    } else { Set-Log (T "02_ScreenshotsNotFound") }
 })
 
-# Writes the launcher VBS to tools\MSC_StreamMenu.vbs (always, so it
-# stays in sync with the current layout), then creates a shortcut that
-# points at wscript.exe with the VBS as argument. wscript.exe is a
-# Windows-subsystem app so no console window appears, unlike pointing
-# the shortcut directly at powershell.exe. The VBS resolves its own
-# absolute path so there are no working-directory dependencies.
 $window.FindName("BtnCreateShortcut").Add_Click({
     try {
         Initialize-ShortcutCreator
-
         if (-not (Test-Path $script:ToolsDir)) {
             [void](New-Item -ItemType Directory -Path $script:ToolsDir -Force)
         }
-
-        # Emit the VBS with absolute-path resolution. The '0' argument
-        # to WshShell.Run and -WindowStyle Hidden on powershell.exe
-        # ensure no window is shown at any point.
         $vbsContent = @'
 ' MSC_StreamMenu.vbs - Launch MPV-SW-Capture Stream Menu
 ' Launched by wscript.exe (via shortcut) so no console window appears.
@@ -1630,31 +1608,26 @@ objShell.Run cmd, 0, False
         }
 
         $ok = [ShortcutCreator]::Create(
-            $lnkPath,
-            $wscriptExe,
-            $arguments,
-            $script:RootDir,
-            $iconForShortcut,
-            0,
-            "MPV-SW-Capture Stream Menu")
+            $lnkPath, $wscriptExe, $arguments, $script:RootDir,
+            $iconForShortcut, 0, "MPV-SW-Capture Stream Menu")
 
         if ($ok) {
-            Set-Status (T "ShortcutCreated") $green
-            Set-Log (T "ShortcutCreated")
+            Set-Status (T "02_ShortcutCreated") $green
+            Set-Log (T "02_ShortcutCreated")
         } else {
-            Set-Log (T "ShortcutFailed")
+            Set-Log (T "02_ShortcutFailed")
         }
     } catch {
-        Set-Log ((T "ShortcutFailed") + ": " + $_.Exception.Message)
+        Set-Log ((T "02_ShortcutFailed") + ": " + $_.Exception.Message)
     }
 })
 
 $window.FindName("BtnOpenTools").Add_Click({
     if (Test-Path $script:ToolsDir) {
         Start-Process -FilePath "explorer.exe" -ArgumentList "`"$script:ToolsDir`""
-        Set-Log (T "OpenedTools")
+        Set-Log (T "02_OpenedTools")
     } else {
-        Set-Log (T "ToolsNotFound")
+        Set-Log (T "02_ToolsNotFound")
     }
 })
 
@@ -1663,59 +1636,56 @@ $window.FindName("BtnOpenMpv").Add_Click({
     $mpv = Join-Path $script:RootDir "mpv.exe"
     if (Test-Path $bat) {
         Start-Process -FilePath $bat -WorkingDirectory $script:RootDir
-        Set-Log (T "LaunchedMPV")
+        Set-Log (T "02_LaunchedMPV")
     } elseif (Test-Path $mpv) {
         Start-Process -FilePath $mpv -WorkingDirectory $script:RootDir
-        Set-Log (T "LaunchedMPVExe")
-    } else { Set-Log (T "MPVNotFound") }
+        Set-Log (T "02_LaunchedMPVExe")
+    } else { Set-Log (T "02_MPVNotFound") }
 })
 
-# Block Close MPV while a recording or its processing is in progress.
-# If mpv is already gone, there is nothing to close and nothing to
-# protect: skip the guard and just update the status.
 $window.FindName("BtnCloseMpv").Add_Click({
     if (-not $script:Connected) {
-        Set-Log (T "MPVClosed")
-        Set-Status (T "MPVClosed") $red
+        Set-Log (T "02_MPVClosed")
+        Set-Status (T "02_MPVClosed") $red
         return
     }
     $isRec  = $script:Props["user-data/is_recording"]
     $isProc = $script:Props["user-data/is_processing"]
     if ($isRec -eq $true -or $isProc -eq $true) {
-        Set-Log (T "CannotCloseWhileRecording")
+        Set-Log (T "02_CannotCloseWhileRecording")
         return
     }
     Send-Mpv @("quit") | Out-Null
-    Set-Log (T "MPVClosed")
-    Set-Status (T "MPVClosed") $red
+    Set-Log (T "02_MPVClosed")
+    Set-Status (T "02_MPVClosed") $red
 })
 
 $window.FindName("BtnApplyShaders").Add_Click({
     $item = $script:ComboShaders.SelectedItem
-    if ($null -eq $item) { Set-Log (T "NoShaderSelected"); return }
+    if ($null -eq $item) { Set-Log (T "02_NoShaderSelected"); return }
     $n = Send-MpvCommandString $item.Command
-    Set-Log "$(T 'AppliedShader') ($n): $($item.Label)"
+    Set-Log "$(T '02_AppliedShader') ($n): $($item.Label)"
 })
 
 $window.FindName("BtnApplyShapes").Add_Click({
     $item = $script:ComboShapes.SelectedItem
-    if ($null -eq $item) { Set-Log (T "NoShapeSelected"); return }
+    if ($null -eq $item) { Set-Log (T "02_NoShapeSelected"); return }
     $n = Send-MpvCommandString $item.Command
-    Set-Log "$(T 'AppliedShape') ($n): $($item.Label)"
+    Set-Log "$(T '02_AppliedShape') ($n): $($item.Label)"
 })
 
 $window.FindName("BtnApplyCrops").Add_Click({
     $item = $script:ComboCrops.SelectedItem
-    if ($null -eq $item) { Set-Log (T "NoCropSelected"); return }
+    if ($null -eq $item) { Set-Log (T "02_NoCropSelected"); return }
     $n = Send-MpvCommandString $item.Command
-    Set-Log "$(T 'AppliedCrop') ($n): $($item.Label)"
+    Set-Log "$(T '02_AppliedCrop') ($n): $($item.Label)"
 })
 
 $window.FindName("BtnApplyBezels").Add_Click({
     $item = $script:ComboBezels.SelectedItem
-    if ($null -eq $item) { Set-Log (T "NoBezelSelected"); return }
+    if ($null -eq $item) { Set-Log (T "02_NoBezelSelected"); return }
     $n = Send-MpvCommandString $item.Command
-    Set-Log "$(T 'AppliedBezel') ($n): $($item.Label)"
+    Set-Log "$(T '02_AppliedBezel') ($n): $($item.Label)"
 })
 
 $window.FindName("BtnLanguage").Add_Click({
@@ -1734,8 +1704,8 @@ $window.FindName("BtnLanguage").Add_Click({
     Refresh-AllTexts
     Send-Mpv @("script-message", "reload-lang") | Out-Null
     Send-Mpv @("script-message", "reload-osd-messages") | Out-Null
-    Set-Status (T "LanguageChanged") $green
-    Set-Log "$(T 'LanguageChanged'): $($next.ToUpper())"
+    Set-Status (T "shared_LanguageChanged") $green
+    Set-Log "$(T 'shared_LanguageChanged'): $($next.ToUpper())"
 })
 
 $window.Add_KeyDown({
@@ -1821,12 +1791,8 @@ $script:PollTimer.Add_Tick({
 
     if (-not $script:Connected) { Connect-Mpv | Out-Null }
     if (-not $script:Connected) {
-        Set-Status (T "Disconnected") $red
+        Set-Status (T "02_Disconnected") $red
 
-        # mpv is gone, so any recording state we have is stale. Clear it
-        # so the REC panel disappears and the Stream Menu can be closed
-        # normally. Otherwise the stale "is_recording = true" would keep
-        # blocking Add_Closing forever.
         if ($script:Props["user-data/is_recording"] -eq $true -or
             $script:Props["user-data/is_processing"] -eq $true) {
             $script:Props["user-data/is_recording"] = $false
@@ -1843,9 +1809,7 @@ $script:PollTimer.Add_Tick({
     $script:PollTickCounter++
     $slowPoll = ($script:PollTickCounter % 4) -eq 0
 
-    # volume is polled rather than observed. On some setups the initial
-    # observe_property value never arrives, leaving the slider stuck at
-    # its XAML default until the user interacts with it.
+    # Aún hacemos polling como respaldo, pero observe_property hace el trabajo pesado
     Send-GetProperty "volume"
     Send-GetProperty "user-data/audio-boost"
     Send-GetProperty "user-data/is_recording"
@@ -1863,8 +1827,6 @@ $script:PollTimer.Add_Tick({
         Send-GetProperty "fullscreen"
         Send-GetProperty "ontop"
         Send-GetProperty "user-data/bezel_fit"
-        # keepaspect is polled slowly, only useful for the Fill Screen
-        # toggle's visual state.
         Send-GetProperty "keepaspect"
     }
 
@@ -1913,7 +1875,7 @@ $script:PollTimer.Add_Tick({
     if ($null -ne $icc -and $icc -ne $script:LastAutoICC) {
         if (((Get-Date) - $script:LastIccClick).TotalMilliseconds -gt $script:ClickGuardMs) {
             Set-ToggleButtonState -Button $script:TglAutoICC -On ($icc -eq $true) `
-                -LabelOn (T "AutoICCOn") -LabelOff (T "AutoICC")
+                -LabelOn (T "02_AutoICCOn") -LabelOff (T "02_AutoICC")
             $script:LastAutoICC = $icc
         }
     }
@@ -1921,7 +1883,7 @@ $script:PollTimer.Add_Tick({
     if ($null -ne $fs -and $fs -ne $script:LastFullscr) {
         if (((Get-Date) - $script:LastFsClick).TotalMilliseconds -gt $script:ClickGuardMs) {
             Set-ToggleButtonState -Button $script:TglFullscreen -On ($fs -eq $true) `
-                -LabelOn (T "FullscreenOn") -LabelOff (T "Fullscreen")
+                -LabelOn (T "02_FullscreenOn") -LabelOff (T "02_Fullscreen")
             $script:LastFullscr = $fs
         }
     }
@@ -1929,7 +1891,7 @@ $script:PollTimer.Add_Tick({
     if ($null -ne $ot -and $ot -ne $script:LastOnTop) {
         if (((Get-Date) - $script:LastOtClick).TotalMilliseconds -gt $script:ClickGuardMs) {
             Set-ToggleButtonState -Button $script:TglOnTop -On ($ot -eq $true) `
-                -LabelOn (T "OnTopOn") -LabelOff (T "OnTop")
+                -LabelOn (T "02_OnTopOn") -LabelOff (T "02_OnTop")
             $script:LastOnTop = $ot
         }
     }
@@ -1937,11 +1899,10 @@ $script:PollTimer.Add_Tick({
     if ($null -ne $fit -and $fit -ne $script:LastFitFull) {
         if (((Get-Date) - $script:LastFitClick).TotalMilliseconds -gt $script:ClickGuardMs) {
             Set-ToggleButtonState -Button $script:TglFitFull -On ($fit -eq "fill") `
-                -LabelOn (T "FitFullOn") -LabelOff (T "FitFull")
+                -LabelOn (T "02_FitFullOn") -LabelOff (T "02_FitFull")
             $script:LastFitFull = $fit
         }
     }
-    # Fill screen poll update. Button is "on" when keepaspect is off.
     $keep = $script:Props["keepaspect"]
     if ($null -ne $keep) {
         $on = ($keep -eq $false)
@@ -1949,7 +1910,7 @@ $script:PollTimer.Add_Tick({
             if (((Get-Date) - $script:LastFs2Click).TotalMilliseconds -gt $script:ClickGuardMs) {
                 $script:LastFillScreen = $on
                 Set-ToggleButtonState -Button $script:TglFillScreen -On $on `
-                    -LabelOn (T "FillScreenOn") -LabelOff (T "FillScreen")
+                    -LabelOn (T "02_FillScreenOn") -LabelOff (T "02_FillScreen")
             }
         }
     }
@@ -1994,7 +1955,7 @@ $script:PollTimer.Add_Tick({
         $label = $script:RecLabelTemplate; if (-not $label) { $label = "REC" }
         $newText = "$label  $(FormatTime $elapsed) / $(FormatTime $target)"
         if ($script:RecLabelText.Text -ne $newText) { $script:RecLabelText.Text = $newText }
-        $hint = T "RecordingHintClose"
+        $hint = T "02_RecordingHintClose"
         if ($script:RecHintText.Text -ne $hint) { $script:RecHintText.Text = $hint }
         $pct = 0.0
         if ($target -gt 0) { $pct = $elapsed / $target }
@@ -2011,7 +1972,7 @@ $script:PollTimer.Add_Tick({
     elseif ($isProc -eq $true) {
         $newText = Get-OSDMessage "autocompress_finishing_label"
         if ($script:RecLabelText.Text -ne $newText) { $script:RecLabelText.Text = $newText }
-        $hint = T "ProcessingHintClose"
+        $hint = T "02_ProcessingHintClose"
         if ($script:RecHintText.Text -ne $hint) { $script:RecHintText.Text = $hint }
         if ($script:RecProgressGrid.Visibility -ne "Collapsed") { $script:RecProgressGrid.Visibility = "Collapsed" }
         if ($script:RecStatusBorder.Visibility -ne "Visible")   { $script:RecStatusBorder.Visibility = "Visible" }
@@ -2030,7 +1991,7 @@ $script:PollTimer.Add_Tick({
         }
     }
 
-    Set-Status (T "Connected") $green
+    Set-Status (T "02_Connected") $green
 })
 
 # ============================================================
@@ -2038,6 +1999,13 @@ $script:PollTimer.Add_Tick({
 # ============================================================
 $window.Add_Loaded({
     Apply-TaskbarIcon
+
+    # Icon in the top title bar (the taskbar is already covered by $window.Icon and Apply-TaskbarIcon)
+    if ($script:AppIcon) {
+        $script:TitleIconImage.Source = $script:AppIcon
+        $script:TitleIconImage.Visibility = [System.Windows.Visibility]::Visible
+        $script:TitleIconPlaceholder.Visibility = [System.Windows.Visibility]::Collapsed
+    }
 
     $script:CurrentLang = Get-CurrentLanguage
     Load-LangDict $script:CurrentLang
@@ -2058,16 +2026,6 @@ $window.Add_Closed({
     if ($script:Pipe) { try { $script:Pipe.Dispose() } catch { } }
 })
 
-# ============================================================
-# Block window close while a recording or its processing is
-# still in progress. Otherwise the .mkv and .wav temp files
-# would be orphaned and remain on disk forever.
-# This intercepts both the Escape key and the title bar X button.
-#
-# If mpv is not connected, there is nothing to protect: any recording
-# state we still hold is stale, and the user should be able to close
-# the Stream Menu freely.
-# ============================================================
 $window.Add_Closing({
     param($s, $e)
     if (-not $script:Connected) { return }
@@ -2076,7 +2034,7 @@ $window.Add_Closing({
     $isProc = $script:Props["user-data/is_processing"]
     if ($isRec -eq $true -or $isProc -eq $true) {
         $e.Cancel = $true
-        Set-Log (T "CannotCloseWhileRecording")
+        Set-Log (T "02_CannotCloseWhileRecording")
     }
 })
 

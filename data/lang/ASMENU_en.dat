@@ -11,7 +11,6 @@
 
 # --- 1. General UI ---------------------------------------------------------
 Quick=Quick Options
-Hover Volume Sidebar=Hover Volume Sidebar
 CAPTURE=CAPTURE
 HELP=HELP
 Take Screenshot=Take Screenshot
@@ -83,7 +82,7 @@ DESC_CAPTURE=CAPTURE|Take screenshots or record video clips of your gameplay.
 DESC_VIDEO_OPTIONS=VIDEO OPTIONS|Adjust color, aspect ratio, deinterlacing and motion settings.
 DESC_AUDIO=AUDIO|Control the volume, mute, and Audio Boost up to 400%.
 DESC_HELP=HELP|Check for updates, open the website or join the Discord community.
-DESC_TOOLS=TOOLS|Launch MPV-SW-Capture TOOLS, INSTALLER or SETUP directly from here.
+DESC_TOOLS=TOOLS|Launch external MPV-SW-Capture tools directly from here.
 
 # --- 5. Per-tab descriptions ----------------------------------------------
 DESC_WINDOW_SIZE=SIZE|Choose the window scale from 0.5x to 2.0x, or go fullscreen.
@@ -95,7 +94,63 @@ DESC_AUDIO_ALL=ALL|Quick volume actions: +10%, -10%, mute, or set to 100% / 50%.
 DESC_AUDIO_AUDIO_BOOST=AUDIO BOOST|Amplify capture audio above 100% (up to 400%) for low-volume content.
 DESC_AUDIO_AUDIO_OUTPUT_MODE=OUTPUT MODE|Choose which audio backend handles the capture stream.
 DESC_VIDEO_OPTIONS_INPUT_RESOLUTION=INPUT RESOLUTION|Dynamically scales the image. It does not change the capture card's hardware signal.
+DESC_VIDEO_OPTIONS_FPS=FPS|Change the FPS to a different value that is compatible with your capture card.
+DESC_TOOLS_INSTALLERS=INSTALLERS|Run the MPV-SW-Capture INSTALLER or SETUP directly from here.
 
 # --- 6. Keyboard / Mouse hints --------------------------------------------
-KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change to next section. [ESC] Close menu.=KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change to next section. [ESC] Close menu.
+KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change next section. [ESC] Close menu.=KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change next section. [ESC] Close menu.
 MOUSE: Click any section to choose an option.=MOUSE: Click any section to choose an option.
+
+# --- 7. Section / tab names ---
+SHADERS=SHADERS
+SHAPES=SHAPES
+CROPS=CROPS
+BEZELS=BEZELS
+WINDOW=WINDOW
+VIDEO OPTIONS=VIDEO OPTIONS
+AUDIO=AUDIO
+TOOLS=TOOLS
+MENU OPTIONS=MENU OPTIONS
+THEMES=THEMES
+SIZE=SIZE
+POSITION=POSITION
+ROTATION=ROTATION
+OTHER OPTIONS=OTHER OPTIONS
+WINDOW EXTRAS=WINDOW EXTRAS
+INPUT RESOLUTION=INPUT RESOLUTION
+
+# --- 8. Quick / Menu Options cards ---
+Toggle Full RGB (0-255)=Toggle Full RGB (0-255)
+Toggle Input Resolution=Toggle Input Resolution
+Stretch Window=Stretch Window
+Disable Date Themes=Disable Date Themes
+Other=Other
+
+# --- 9. Theme names and descriptions (data/themes/*.dat label & desc) ---
+Default Theme=Default Theme
+Slate blue, coral accent=Slate blue, coral accent
+Midnight=Midnight
+OLED blue-black, violet accent=OLED blue-black, violet accent
+Cyberpunk=Cyberpunk
+Neon magenta, cyan and yellow=Neon magenta, cyan and yellow
+Retro=Retro
+Soft green terminal, muted amber=Soft green terminal, muted amber
+Smart TV=Smart TV
+Charcoal with TV-style blue focus=Charcoal with TV-style blue focus
+Light=Light
+Mid gray, dark text, rose accent=Mid gray, dark text, rose accent
+Christmas=Christmas
+Santa red, tree green and gold=Santa red, tree green and gold
+Halloween=Halloween
+Pumpkin orange, black and slime green=Pumpkin orange, black and slime green
+New Year=New Year
+Black tie: gold, silver and champagne=Black tie: gold, silver and champagne
+
+# --- 10. Misc (volume rail, OSD messages) ---
+VOL=VOL
+BST=BST
+Could not save hover volume setting=Could not save hover volume setting
+
+# --- 11. THEMES footer ---
+DESC_MENU_OPTIONS_THEMES=THEMES|Pick a theme for this menu. It is remembered between sessions.
+DESC_MENU_OPTIONS_SETTINGS=SETTINGS|Menu settings. Change options that only affect this menu.

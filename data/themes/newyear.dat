@@ -1,0 +1,55 @@
+# New Year theme.
+
+label = New Year
+icon = 🎆
+desc = Black tie: gold, silver and champagne
+season = 01-01..01-07
+
+swatch = panel accent blue amber
+
+panel = 0D0D10
+edge = 403823
+active = 262114
+card = 17150F
+cardedge = 5E4F28
+track = 2B2718
+hi = FFFFFF
+text = EFE8D5
+dim = B8AC85
+faint = 887D58
+accent = FFD54A
+blue = D5DCE8
+green = 5DE0B8
+amber = F7E7B4
+btn_yellow = FFD54A
+btn_hover = FFE98A
+btn_black = 000000
+dark_red = E11D48
+close_hover = 9F1239
+mute_hover = B89B3E
+
+art = burst     dx=28  y=24  r=21  c1=FFD54A  c2=FFFFFF
+art = burst     dx=78  y=17  r=14  c1=D5DCE8  c2=FFD54A
+art = star      dx=102  ext=5  y=37  r=5  c=FFD54A
+art = burst     dx=126  y=27  r=11  c1=F7E7B4  c2=FF4D79
+art = star      dx=152  ext=5  y=9  r=4.5  c=D5DCE8
+art = burst     dx=178  y=22  r=17  c1=FFD54A  c2=D5DCE8
+art = star      dx=206  ext=5  y=36  r=5  c=F7E7B4
+art = burst     dx=240  y=20  r=19  c1=F7E7B4  c2=5DE0B8
+art = star      dx=272  ext=5  y=10  r=4.5  c=FFD54A
+art = burst     dx=302  y=28  r=13  c1=D5DCE8  c2=FFD54A
+art = confetti  dx=14  y=8  angle=20  c=FF4D79
+art = confetti  dx=40  y=40  angle=-30  c=5DE0B8
+art = confetti  dx=52  y=6  angle=60  c=D5DCE8
+art = confetti  dx=96  y=40  angle=15  c=FFD54A
+art = confetti  dx=112  y=12  angle=-50  c=F7E7B4
+art = confetti  dx=138  y=40  angle=35  c=FF4D79
+art = confetti  dx=160  y=8  angle=-20  c=5DE0B8
+art = confetti  dx=190  y=40  angle=70  c=FFD54A
+art = confetti  dx=206  y=10  angle=10  c=D5DCE8
+art = confetti  dx=222  y=38  angle=-40  c=F7E7B4
+art = confetti  dx=250  y=42  angle=25  c=FF4D79
+art = confetti  dx=262  y=8  angle=-65  c=FFD54A
+art = confetti  dx=284  y=40  angle=45  c=5DE0B8
+art = confetti  dx=312  y=10  angle=-15  c=D5DCE8
+art = confetti  dx=326  y=36  angle=55  c=F7E7B4

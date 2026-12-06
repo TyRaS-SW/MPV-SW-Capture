@@ -1,6 +1,10 @@
 -- msc_overlay.lua - For MPV-SW-Capture - By TyRaS-SW
 -- Dynamic overlay. menu.conf is read as-is; labels translated in memory.
 -- Sections loaded from data/sections.dat (fallback to defaults).
+-- Menu Options: opened from the MENU OPTIONS button (sidebar, above CLEAN ALL).
+--   Tab THEMES   -> color themes, loaded from data/themes/ (Default is built in).
+--   Tab SETTINGS -> options that only affect the menu itself.
+-- The chosen theme name is stored in theme.txt (same folder as the other settings).
 
 local mp = require "mp"
 local msg = require "mp.msg"
@@ -18,6 +22,8 @@ local C = {
     btn_hover  = "008CFF",
     btn_black  = "000000",
     dark_red   = "2222B2", -- #B22222 (Firebrick) for downscaling
+    close_hover = "00008B", -- hover color of the close (X) button
+    mute_hover  = "0B86B8", -- hover color of the mute icon
 }
 
 -- Design-space dimensions (scaled by sx/sy at render time).
@@ -33,10 +39,11 @@ local subtabs = {}
 local bound, drag, timer = false, nil, nil
 local root, device = nil, ""
 local app_version = "vUnknown"
+local THEMES_IDX, themes_return = nil, 1 -- hidden Themes section + where to go back to
 
 -- Hover states. Keys match the hitbox names stored in `hit`.
 local HOVER_KEYS = { "close", "quit", "clean", "reload", "screenshot", "record",
-                     "lang", "mute", "audio_icon", "pin", "res_icon" }
+                     "lang", "mute", "audio_icon", "pin", "res_icon", "fps_icon", "themes" }
 local hover = {}
 for _, k in ipairs(HOVER_KEYS) do hover[k] = false end
 
@@ -94,9 +101,13 @@ local function reset_hit()
     hit = { panel = nil, side = {}, rows = {}, tabs = {}, cards = {},
             close = nil, quit = nil, clean = nil, reload = nil,
             screenshot = nil, record = nil, lang = nil, mute = nil,
-            audio_icon = nil, pin = nil, res_icon = nil }
+            audio_icon = nil, pin = nil, res_icon = nil, fps_icon = nil, themes = nil }
 end
 reset_hit()
+
+local function trim(s)
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
 
 local function getroot()
     if root then return root end
@@ -118,9 +129,9 @@ local function read_saved_resolution()
     saved_res_cache = nil
     local f = io.open(getroot() .. "/data/menu/saved_resolution.txt", "r")
     if f then
-        local s = (f:read("*a") or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local s = trim(f:read("*a") or "")
         f:close()
-        s = s:gsub('"', ''):gsub("'", '') -- Clean quotes
+        s = s:gsub('"', ''):gsub("'", '')
         if s ~= "" then saved_res_cache = s end
     end
     return saved_res_cache
@@ -131,63 +142,272 @@ mp.observe_property("user-data/saved_resolution_active", "string",
 mp.observe_property("user-data/saved_resolution_exists", "string",
     function() saved_res_stamp = nil end)
 
--- Dynamic resolution index calculation based on active state and saved file
+-- Index in `resolutions` for a value like "2560x1440" (exact match), or for a bare
+-- height such as "1440" (match by height). nil when nothing matches.
+local function find_res_index(val)
+    for i, r in ipairs(resolutions) do
+        if r.val == val then return i end
+    end
+    local _, h = val:match("(%d+)x(%d+)")
+    h = h or val
+    for i, r in ipairs(resolutions) do
+        local _, rh = r.val:match("(%d+)x(%d+)")
+        if rh == h then return i end
+    end
+end
+
+-- Resolution shown as active: explicit user-data value, else the saved resolution
+-- file, else the native video height, else the first entry.
 local function get_effective_res_idx()
     local current = tostring(mp.get_property("user-data/capture_resolution") or "auto"):gsub("%s+", "")
-    
-    -- 1. If a resolution is explicitly set in user-data, use its index.
-    if current ~= "auto" then
-        for i, r in ipairs(resolutions) do
-            if r.val == current then
-                return i
-            end
-        end
-        -- Fallback: match by height if the property stores just the height (e.g. "1440" or "1440p")
-        local _, ph = current:match("(%d+)x(%d+)")
-        local h_str = ph and ph or current
-        for i, r in ipairs(resolutions) do
-            local _, rh = r.val:match("(%d+)x(%d+)")
-            if rh == h_str then
-                return i
-            end
-        end
-    end
+    local idx
+    if current ~= "auto" then idx = find_res_index(current) end
+    if idx then return idx end
 
-    -- 2. If auto (or not found), check the saved resolution file.
     local saved_res = read_saved_resolution()
+    if saved_res then idx = find_res_index(saved_res) end
+    if idx then return idx end
 
-    if saved_res then
-        for i, r in ipairs(resolutions) do
-            if r.val == saved_res then
-                return i
-            end
-        end
-        local _, sh = saved_res:match("(%d+)x(%d+)")
-        local h_str = sh and sh or saved_res
-        for i, r in ipairs(resolutions) do
-            local _, rh = r.val:match("(%d+)x(%d+)")
-            if rh == h_str then
-                return i
-            end
-        end
-    end
-
-    -- 3. Fallback to native height.
     local actual_h = mp.get_property_number("video-params/h") or mp.get_property_number("height")
     if actual_h then
         for i, r in ipairs(resolutions) do
             local _, rh = r.val:match("(%d+)x(%d+)")
-            if tonumber(rh) == actual_h then
-                return i
-            end
+            if tonumber(rh) == actual_h then return i end
         end
     end
-
-    -- 4. Default to the first resolution if everything fails.
     return 1
 end
 
 local settings = dofile(getroot() .. "/data/modules/msc_settings.lua")
+
+-- ------------------------------------------------------------
+-- Themes (menu color sets)
+-- ------------------------------------------------------------
+-- Only the Default theme lives in this script: it is the fallback for everything and
+-- can never be replaced by a file (a "default.dat" is ignored). Every other theme is
+-- a data file, data/themes/<id>.dat, and the menu order comes from data/themes/order.dat
+-- (the file format is documented in data/themes/README.txt). A missing or broken
+-- theme file is skipped. Colors are web hex (RRGGBB), converted to the ASS order
+-- (BBGGRR) when applied. A theme may leave keys out: missing ones fall back to "default".
+local THEME_ORDER = { "default" }
+
+local THEMES = {
+    default = {
+        label = "Default Theme", icon = "\u{1F3A8}", desc = "Slate blue, coral accent",
+        colors = {
+            panel = "141A22", edge = "2B3644", active = "1D2733", card = "1A222C",
+            cardedge = "33404F", track = "222C38", hi = "F2F5F8", text = "B7C5D4",
+            dim = "8296AB", faint = "5D7086", accent = "FF4B52", blue = "4A9EFF",
+            green = "35D07F", amber = "D9A441", btn_yellow = "D9A441", btn_hover = "FF8C00",
+            btn_black = "000000", dark_red = "B22222", close_hover = "8B0000", mute_hover = "B8860B",
+        },
+        art = {}, seasons = {},
+        swatch = { "panel", "accent", "blue", "amber" },
+    },
+}
+
+do
+    local dir = getroot() .. "/data/themes/"
+
+    local function read_file(path)
+        local f = io.open(path, "rb")
+        if not f then return nil end
+        local text = f:read("*a")
+        f:close()
+        return ((text or ""):gsub("^\239\187\191", ""))   -- drop a UTF-8 BOM
+    end
+
+    -- "MM-DD..MM-DD" -> { month1, day1, month2, day2 }
+    local function parse_season(v)
+        local m1, d1, m2, d2 = v:match("^(%d+)%-(%d+)%s*%.%.%s*(%d+)%-(%d+)$")
+        if not m1 then return nil end
+        m1, d1, m2, d2 = tonumber(m1), tonumber(d1), tonumber(m2), tonumber(d2)
+        if m1 < 1 or m1 > 12 or m2 < 1 or m2 > 12 or d1 < 1 or d1 > 31 or d2 < 1 or d2 > 31 then
+            return nil
+        end
+        return { m1, d1, m2, d2 }
+    end
+
+    local function parse_theme(text)
+        local th = { colors = {}, art = {}, seasons = {} }
+        for line in text:gmatch("[^\r\n]+") do
+            line = line:match("^%s*(.-)%s*$")
+            local k, v = line:match("^([%w_]+)%s*=%s*(.-)$")
+            if k and line:sub(1, 1) ~= "#" then
+                k = k:lower()
+                if k == "label" or k == "desc" or k == "icon" then
+                    if v ~= "" then th[k] = v end
+                elseif k == "swatch" then
+                    -- The 4 theme colors shown as little squares (theme card + MENU OPTIONS icon).
+                    local keys = {}
+                    for tok in v:gmatch("%S+") do
+                        tok = tok:lower()
+                        if THEMES.default.colors[tok] then keys[#keys + 1] = tok end
+                    end
+                    if #keys == 4 then th.swatch = keys end
+                elseif k == "season" then
+                    th.seasons[#th.seasons + 1] = parse_season(v)
+                elseif k == "art" then
+                    local name, rest = v:match("^(%S+)%s*(.*)$")
+                    if name then
+                        local p = {}
+                        for tok in rest:gmatch("%S+") do
+                            local key, val = tok:match("^([%w_]+)=(.+)$")
+                            if key then p[key:lower()] = val else p[tok:lower()] = "1" end
+                        end
+                        th.art[#th.art + 1] = { name = name:lower(), p = p }
+                    end
+                elseif THEMES.default.colors[k] and v:match("^#?%x%x%x%x%x%x$") then
+                    th.colors[k] = (v:gsub("^#", ""))
+                end
+            end
+        end
+        return th
+    end
+
+    local seen, loaded = { default = true }, 0   -- "default" is reserved: files named that are skipped
+
+    -- base = file name without ".dat"; the theme id is that name in lowercase.
+    local function add(base)
+        local id = base:lower()
+        if seen[id] or not id:match("^[%w_%-]+$") then return end
+        local text = read_file(dir .. base .. ".dat")
+        if not text then return end   -- missing file: the theme is simply not offered
+        local th = parse_theme(text)
+        if not (th.label or th.desc or th.icon or next(th.colors) or th.art[1]) then
+            return   -- empty or unreadable file: nothing usable in it
+        end
+        seen[id] = true
+        th.label = th.label or id
+        th.icon = th.icon or "\u{1F3A8}"
+        th.desc = th.desc or ""
+        THEMES[id] = th
+        THEME_ORDER[#THEME_ORDER + 1] = id
+        loaded = loaded + 1
+    end
+
+    local order = read_file(dir .. "order.dat")
+    for line in (order or ""):gmatch("[^\r\n]+") do
+        line = line:match("^%s*(.-)%s*$")
+        if line ~= "" and line:sub(1, 1) ~= "#" then
+            local ok, err = pcall(add, line)
+            if not ok then msg.warn("MSC overlay: theme '" .. line .. "' skipped: " .. tostring(err)) end
+        end
+    end
+
+    -- Theme files that order.dat does not list are appended in alphabetical order.
+    local ok, files = pcall(function() return require("mp.utils").readdir(dir, "files") end)
+    if ok and files then
+        local extra = {}
+        for _, fname in ipairs(files) do
+            local id = fname:match("^(.+)%.[Dd][Aa][Tt]$")
+            if id and id:lower() ~= "order" then extra[#extra + 1] = id end
+        end
+        table.sort(extra, function(x, y) return x:lower() < y:lower() end)
+        for _, id in ipairs(extra) do
+            local added, err = pcall(add, id)
+            if not added then msg.warn("MSC overlay: theme '" .. id .. "' skipped: " .. tostring(err)) end
+        end
+    end
+    msg.info("MSC overlay: loaded " .. loaded .. " themes from data/themes/")
+end
+
+local function hex_to_ass(hex)
+    local r, g, b = tostring(hex or ""):match("^#?(%x%x)(%x%x)(%x%x)$")
+    if not r then return nil end
+    return (b .. g .. r):upper()
+end
+
+-- The 4 color keys a theme shows as its palette (same list for the theme card and
+-- the MENU OPTIONS icon, so both always match).
+local function swatch_keys(th)
+    return (th and th.swatch) or THEMES.default.swatch
+end
+
+local current_theme = "default" -- theme CHOSEN by the user (what theme.txt holds)
+
+-- ------------------------------------------------------------
+-- Seasonal (date-forced) themes
+-- ------------------------------------------------------------
+-- Any theme file with "season = MM-DD..MM-DD" lines. Only applied while the user's
+-- chosen theme is "default". Ranges are inclusive; a range that starts after it
+-- ends crosses the new year. When ranges overlap, the first theme in the menu order wins.
+local function seasonal_theme_for_today()
+    local d = os.date("*t")
+    local today = d.month * 100 + d.day
+    for _, name in ipairs(THEME_ORDER) do
+        for _, r in ipairs(THEMES[name].seasons) do
+            local a, b = r[1] * 100 + r[2], r[3] * 100 + r[4]
+            if (a <= b and today >= a and today <= b) or (a > b and (today >= a or today <= b)) then
+                return name
+            end
+        end
+    end
+    return nil
+end
+
+-- Enabled by default. Stored in data/menu/seasonal_themes_disabled.txt
+-- ("yes" = forced seasonal themes are disabled).
+local function load_seasonal_disabled()
+    local value = settings.read("seasonal_themes_disabled.txt")
+    if value == nil then return false end
+    return value:match("^%s*(.-)%s*$"):lower() == "yes"
+end
+local seasonal_disabled = load_seasonal_disabled()
+mp.set_property_bool("user-data/seasonal_themes_disabled", seasonal_disabled)
+
+-- Theme whose colors are actually drawn for the chosen one.
+local function effective_theme(chosen)
+    if chosen == "default" and not seasonal_disabled then
+        local forced = seasonal_theme_for_today()
+        if forced and THEMES[forced] then return forced end
+    end
+    return chosen
+end
+
+-- Copies the theme colors into C (in place, so every C.xxx reference keeps
+-- working) and optionally saves the choice to theme.txt. The saved/checked
+-- theme is always the one the user picked; the seasonal override only
+-- changes the colors that are drawn.
+local function apply_theme(name, persist)
+    local th = THEMES[name]
+    if not th then return false end
+    local eff = THEMES[effective_theme(name)] or th
+    for k, fallback in pairs(THEMES.default.colors) do
+        C[k] = hex_to_ass(eff.colors[k]) or hex_to_ass(fallback) or C[k]
+    end
+    current_theme = name
+    mp.set_property("user-data/msc_theme", name)
+    if persist then
+        local ok, err = settings.write("theme.txt", name .. "\n")
+        if not ok then
+            msg.error("Cannot save theme setting: " .. tostring(err))
+        end
+    end
+    return true
+end
+
+do
+    local saved = settings.read("theme.txt")
+    local name = saved and saved:match("^%s*(.-)%s*$") or "default"
+    name = name:lower()
+    if not THEMES[name] then name = "default" end
+    apply_theme(name, false)
+end
+
+-- Toggle the date-forced themes; persist to seasonal_themes_disabled.txt.
+local function toggle_seasonal_disabled()
+    local new_value = not seasonal_disabled
+    local ok, err = settings.write("seasonal_themes_disabled.txt",
+        new_value and "yes\n" or "no\n")
+    if not ok then
+        msg.error("Cannot save seasonal_themes_disabled setting: " .. tostring(err))
+        return
+    end
+    seasonal_disabled = new_value
+    mp.set_property_bool("user-data/seasonal_themes_disabled", seasonal_disabled)
+    apply_theme(current_theme, false) -- recolor right away
+end
 
 local function load_edge_enabled()
     local value = settings.read("hover_volume.txt")
@@ -251,15 +471,88 @@ local function osd(s)
     end
 end
 
+-- "screenshot window" captures everything drawn in the window, including this menu.
+-- So for any menu command that contains "screenshot window" we close the menu first and
+-- run the command after a short pause, giving mpv time to redraw the window without the
+-- menu (stats stay visible).
+-- The command may be a chain separated by ";" (for example: change contrast, screenshot
+-- window, restore contrast). Each part runs WINDOW_SHOT_STEP seconds after the previous
+-- one, so mpv can redraw between them (a property change needs a frame to show up).
+local WINDOW_SHOT_DELAY = 0.7   -- seconds before the first part; raise it if the menu still shows up
+local WINDOW_SHOT_STEP  = 0.2   -- seconds between parts of a chain
+
 local function cmd(s)
+    local lower = (s or ""):lower()
+    if lower:find("screenshot%s+window") then
+        return function()
+            hide()
+            local t = WINDOW_SHOT_DELAY
+            for part in (s .. ";"):gmatch("%s*([^;]-)%s*;") do
+                if part ~= "" then
+                    mp.add_timeout(t, function() mp.command(part) end)
+                    t = t + WINDOW_SHOT_STEP
+                end
+            end
+        end
+    end
     return function() mp.command(s) end
 end
+
+-- Window screenshot that matches the colors of msc-screenshot.
+-- When the window is shown in HDR (Windows HDR on), "screenshot window" comes out about
+-- 1.34x brighter than msc-screenshot. Lowering the video contrast a little while the
+-- screenshot is taken cancels that out (and keeps the highlights). When the output is
+-- SDR nothing is changed. The previous contrast is always restored afterwards.
+-- Menu / input.conf:  script-message msc-window-screenshot
+local WINDOW_SHOT_HDR_CONTRAST = -25    -- contrast change used while the output is HDR
+local WINDOW_SHOT_ASSUME_HDR   = true   -- used if mpv does not report the output transfer
+
+-- Returns true if the window output is HDR, plus the transfer name mpv reported (or nil).
+local function output_is_hdr()
+    local ok, t = pcall(mp.get_property_native, "video-target-params")
+    if ok and type(t) == "table" and type(t.gamma) == "string" then
+        return (t.gamma == "pq" or t.gamma == "hlg"), t.gamma
+    end
+    return WINDOW_SHOT_ASSUME_HDR, nil
+end
+
+local window_shot_busy = false
+
+local function window_screenshot()
+    if window_shot_busy then return end
+    window_shot_busy = true
+    hide()
+    mp.add_timeout(WINDOW_SHOT_DELAY, function()
+        local hdr, gamma = output_is_hdr()
+        local old = mp.get_property_number("contrast")
+        local changed = false
+        if hdr and old then
+            local new = math.max(-100, math.min(100, old + WINDOW_SHOT_HDR_CONTRAST))
+            if new ~= old then
+                mp.set_property_number("contrast", new)
+                changed = true
+            end
+        end
+        msg.info(string.format("[msc_overlay] window screenshot: output transfer=%s hdr=%s contrast %s -> %s",
+            tostring(gamma), tostring(hdr), tostring(old), changed and tostring(mp.get_property_number("contrast")) or "unchanged"))
+        -- Give mpv a frame to redraw with the new contrast before capturing.
+        mp.add_timeout(changed and WINDOW_SHOT_STEP or 0, function()
+            mp.command("screenshot window")
+            mp.add_timeout(WINDOW_SHOT_STEP, function()
+                if changed then mp.set_property_number("contrast", old) end
+                window_shot_busy = false
+            end)
+        end)
+    end)
+end
+
+mp.register_script_message("msc-window-screenshot", window_screenshot)
 
 -- ------------------------------------------------------------
 -- Localization (T)
 -- ------------------------------------------------------------
 local function keyof(s)
-    return ((s or ""):gsub("[^%w ]", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower())
+    return trim((s or ""):gsub("[^%w ]", "")):lower()
 end
 
 local AS, MM, MM_SORTED = {}, {}, {}
@@ -274,8 +567,7 @@ local function current_lang_code()
         return "en"
     end
     local s = (f:read("*a") or "")
-    s = s:gsub("^\239\187\191", "")
-    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    s = trim(s:gsub("^\239\187\191", ""))
     f:close()
     if s == "" then
         cached_lang_code = "en"
@@ -341,6 +633,11 @@ local function T(s)
     return r
 end
 
+-- Localized ON / OFF label for a boolean state.
+local function on_off(state)
+    return state and T("ON") or T("OFF")
+end
+
 -- Translate only quoted strings, keeps command syntax intact.
 local function T_command(s)
     if not s or s == "" then return s end
@@ -366,7 +663,7 @@ local function load_languages()
     end
     local langs = {}
     for line in f:lines() do
-        local clean = line:gsub("^\239\187\191", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local clean = trim(line:gsub("^\239\187\191", ""))
         if clean ~= "" and not clean:match("^#") then
             langs[#langs + 1] = clean
         end
@@ -568,18 +865,13 @@ end
 -- Clean All
 -- ------------------------------------------------------------
 local function cleanall()
-    -- 1. Ask scripts to clean their own filters safely
+    -- Ask the helper scripts to clean their own state.
     mp.commandv("script-message", "clear-bezel", "silent")
     mp.commandv("script-message", "clear-crop", "silent")
     mp.commandv("script-message", "clear-addon-shaders", "silent")
-    
-    -- 2. The input resolution is NOT touched by Clean ALL.
 
-    -- 3. NOTE: "vf set ''" has been intentionally removed.
-    -- Wiping all filters here would destroy the @msc_fullrgb label,
-    -- breaking Full RGB and HDR.
-    
-    -- 4. Reset standard playback properties
+    -- Deliberately NOT touched: the input resolution, and the filter chain
+    -- ("vf set ''" would destroy the @msc_fullrgb label and break Full RGB / HDR).
     mp.commandv("change-list", "glsl-shaders", "clr", "")
     mp.set_property("deband", "no")
     mp.set_property("user-data/active_shader", "none")
@@ -591,11 +883,10 @@ local function cleanall()
     mp.set_property("title-bar", "no")
     mp.set_property("ontop", "no")
     mp.set_property("video-aspect-override", "16:9")
-    
-    -- 5. Safely reset colors (HDR-aware via sdrtohdr_convert.lua)
+
+    -- Reset colors (HDR-aware, handled by sdrtohdr_convert.lua).
     mp.commandv("script-message", "clean-all-colors")
-    
-    -- 6. Notify user
+
     osd(T("CLEAN ALL"))
 end
 
@@ -604,7 +895,7 @@ end
 -- ------------------------------------------------------------
 -- Split raw label into (icon, label). Icon = leading non-alphanumerics.
 local function split_icon_label(s)
-    s = (s or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    s = trim(s or "")
     local first = s:find("[%a%d]")
     if not first or first == 1 then return "", s end
     local icon  = s:sub(1, first - 1):gsub("%s+$", "")
@@ -645,7 +936,7 @@ end
 local function item(body, indent)
     local f = {}
     for q in body:gmatch("[^\t]+") do
-        f[#f + 1] = q:gsub("^%s+", ""):gsub("%s+$", "")
+        f[#f + 1] = trim(q)
     end
     local raw = f[1] or ""
     local icon, lbl = split_icon_label(raw)
@@ -695,7 +986,7 @@ local function load_roots()
     end
     local roots, count = {}, 0
     for line in f:lines() do
-        local clean = line:gsub("^\239\187\191", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local clean = trim(line:gsub("^\239\187\191", ""))
         if clean ~= "" and not clean:match("^#") then
             local key, layout = clean:match("^(.-)%s*=%s*([%a%-]+)$")
             if not key then
@@ -790,6 +1081,12 @@ local function is_close_after_command(c)
     if not c then return false end
     local lower = c:lower()
     if lower == "screenshot" or lower:match("^screenshot%s") then
+        return true
+    end
+    if lower:match("^script%-message%s+msc%-screenshot") then
+        return true
+    end
+    if lower:find("screenshot%s+window") or lower:match("^script%-message%s+msc%-window%-screenshot") then
         return true
     end
     if lower:find("autocompress", 1, true) and lower:find("toggle%-record") then
@@ -940,7 +1237,7 @@ local function generic_tabs(xs)
             local g = { name = x.label, key = x.key }
             local direct_cards = {}
             local subtabs_list = {}
-            
+
             for _, child in ipairs(x.children) do
                 if child.disabled and not child.command then
                     local sub = { name = child.label, key = child.key, cards = {} }
@@ -955,7 +1252,7 @@ local function generic_tabs(xs)
                     collect(child.children, direct_cards, state)
                 end
             end
-            
+
             if #subtabs_list > 0 then
                 g.subtabs = subtabs_list
                 if #direct_cards > 0 then
@@ -964,7 +1261,7 @@ local function generic_tabs(xs)
             else
                 g.cards = direct_cards
             end
-            
+
             if (g.cards and #g.cards > 0) or (g.subtabs and #g.subtabs > 0) then
                 out[#out + 1] = g
             end
@@ -1071,8 +1368,7 @@ local function build_quick_section()
                     quickcard("Keep Menu Open",
                               toggle_auto_hide_disabled,
                               function()
-                                  return mp.get_property_bool("user-data/auto_hide_disabled", false)
-                                      and T("ON") or T("OFF")
+                                  return on_off(mp.get_property_bool("user-data/auto_hide_disabled", false))
                               end,
                               false,
                               "\u{1F4CC}", "user-data/auto_hide_disabled", true),
@@ -1083,26 +1379,23 @@ local function build_quick_section()
                 cards = {
                     quickcard("Convert SDR to HDR", cmd("script-message toggle-sdr-to-hdr"),
                               function()
-                                  return mp.get_property("user-data/sdr_to_hdr", "no") == "yes"
-                                      and T("ON") or T("OFF")
+                                  return on_off(mp.get_property("user-data/sdr_to_hdr", "no") == "yes")
                               end,
                               false,
                               "\u{1F7E1}", "user-data/sdr_to_hdr", "yes"),
                     quickcard("Change to Auto ICC Profile",
                               cmd("cycle icc-profile-auto"),
                               function()
-                                  return mp.get_property_bool("icc-profile-auto", false)
-                                      and T("ON") or T("OFF")
+                                  return on_off(mp.get_property_bool("icc-profile-auto", false))
                               end,
                               false,
                               "\u{1F3A8}", "icc-profile-auto", true),
-                    
-                    -- Toggle Full RGB
+
                     quickcard("Toggle Full RGB (0-255)",
                               cmd("script-message toggle-full-rgb"),
                               function()
                                   local v = mp.get_property_native("user-data/full_rgb")
-                                  return (canon(v) == "yes") and T("ON") or T("OFF")
+                                  return on_off(canon(v) == "yes")
                               end,
                               false,
                               "\u{1F5A5}", "user-data/full_rgb", "yes"),
@@ -1111,7 +1404,6 @@ local function build_quick_section()
             {
                 name = T("OTHER OPTIONS"),
                 cards = {
-                    -- Toggle Input Resolution
                     quickcard("Toggle Input Resolution",
                               function()
                                   local idx = get_effective_res_idx()
@@ -1124,7 +1416,7 @@ local function build_quick_section()
                               end,
                               false,
                               "\u{1F5A5}"),
-                              
+
                     quickcard("Info Stream",
                               cmd("script-message toggle-stats"), "Help", true,
                               "\u{2139}\u{FE0F}"),
@@ -1142,6 +1434,68 @@ local function build_quick_section()
         end
     end
     return m
+end
+
+-- Hidden section (no sidebar row). Opened with the MENU OPTIONS button.
+-- Tabs: THEMES (color themes) and SETTINGS (menu settings).
+local function build_themes_section()
+    local cards = {}
+    for _, name in ipairs(THEME_ORDER) do
+        local th = THEMES[name]
+        local colours = {}
+        for _, k in ipairs(swatch_keys(th)) do
+            colours[#colours + 1] = hex_to_ass(th.colors[k] or THEMES.default.colors[k])
+        end
+        cards[#cards + 1] = {
+            label = T(th.label),
+            sub = T(th.desc),
+            id = "theme:" .. name,
+            icon = th.icon,
+            swatch = colours,
+            check_property = "user-data/msc_theme",
+            check_expected = name,
+            close_after = false,
+            run = function() apply_theme(name, true) end,
+        }
+    end
+    local setting_cards = {
+        quickcard("Keep Menu Open",
+                  toggle_auto_hide_disabled,
+                  function()
+                      return on_off(mp.get_property_bool("user-data/auto_hide_disabled", false))
+                  end,
+                  false,
+                  "\u{1F4CC}", "user-data/auto_hide_disabled", true),
+        quickcard("Disable Date Themes",
+                  toggle_seasonal_disabled,
+                  function()
+                      return on_off(mp.get_property_bool("user-data/seasonal_themes_disabled", false))
+                  end,
+                  false,
+                  "\u{1F4C5}", "user-data/seasonal_themes_disabled", true),
+    }
+    return {
+        name = T("MENU OPTIONS"),
+        key_en = "themes",
+        layout = "grid",
+        hidden = true,
+        tabs = {
+            {
+                name = T("THEMES"),
+                key = "themes",
+                cards = cards,
+                description = AS["DESC_MENU_OPTIONS_THEMES"]
+                    or T("THEMES|Pick a theme for this menu. It is remembered between sessions."),
+            },
+            {
+                name = T("SETTINGS"),
+                key = "settings",
+                cards = setting_cards,
+                description = AS["DESC_MENU_OPTIONS_SETTINGS"]
+                    or T("SETTINGS|Menu settings. Change options that only affect this menu."),
+            },
+        },
+    }
 end
 
 local function rebuild_sections()
@@ -1229,6 +1583,9 @@ local function rebuild_sections()
         new[#new + 1] = m
     end
 
+    new[#new + 1] = build_themes_section()
+    THEMES_IDX = #new
+
     SECTIONS = new
 end
 
@@ -1261,7 +1618,7 @@ local function reload_and_keep_state()
     if s and s.tabs then
         tabs[section] = tabs[section] or 1
         if tabs[section] > #s.tabs then tabs[section] = 1 end
-        
+
         local g = s.tabs[tabs[section]]
         if g and g.subtabs then
             subtabs[section] = subtabs[section] or 1
@@ -1611,6 +1968,614 @@ local function trash_icon(a, x, y, colour)
     a:draw_stop()
 end
 
+-- Small 2x2 color grid (MENU OPTIONS button). Shows the same 4 colors, in the same
+-- order, as the swatch of the theme card; follows the theme that is actually drawn.
+local function themes_icon(a, x, y)
+    local s, g = 6 * sx, 2 * sx
+    local x0, y0 = x - s - g / 2, y - s - g / 2
+    local keys = swatch_keys(THEMES[effective_theme(current_theme)])
+    local cols = {}
+    for i, k in ipairs(keys) do cols[i] = C[k] end
+    -- thin outline (same as the card swatch) so the panel color stays visible
+    a:new_event()
+    a:append(string.format("{\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H90&}", C.hi))
+    a:draw_start()
+    for i = 1, #cols do
+        local cx0 = x0 + ((i - 1) % 2) * (s + g)
+        local cy0 = y0 + math.floor((i - 1) / 2) * (s + g)
+        a:rect_cw(cx0 - 1, cy0 - 1, cx0 + s + 1, cy0 + s + 1)
+    end
+    a:draw_stop()
+    for i, col in ipairs(cols) do
+        local cx0 = x0 + ((i - 1) % 2) * (s + g)
+        local cy0 = y0 + math.floor((i - 1) / 2) * (s + g)
+        rect(a, cx0, cy0, s, s, col, 0)
+    end
+end
+
+-- Built inside its own function: the art code declares many locals, and keeping
+-- them out of the main chunk avoids Lua's limit of 200 locals per function.
+local draw_season_art, has_season_art
+do
+local function build_season_art()
+-- ------------------------------------------------------------
+-- Theme decorations (vector art drawn with ASS shapes)
+-- ------------------------------------------------------------
+-- Christmas / Halloween / New Year / Midnight / Retro / Cyberpunk get a small
+-- illustrated banner (tab row and footer). Everything is plain ASS vector shapes, so
+-- it scales sharply with the resolution and needs no external files.
+-- Each scene is a list of { dx, ext, fn }: dx = distance (design units) from the
+-- right edge to the item's center, ext = half width (used to skip items that do
+-- not fit in the free space). fn(a, x, y0, u, avail): x = item center in px,
+-- y0 = top of the banner in px, u = pixels per design unit (banner is 48 units tall).
+local ART_H = 48      -- banner height in design units
+local ART_MAX = 340   -- max banner width in design units
+local ART_MIN = 90    -- below this free width nothing is drawn
+
+local function art_style(col, alpha)
+    return string.format("{\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}", col, alpha or 0)
+end
+
+-- One ASS event with a custom path. fn() appends the sub-paths.
+local function art_shape(a, col, alpha, fn)
+    a:new_event()
+    a:append(art_style(col, alpha))
+    a:draw_start()
+    fn()
+    a:draw_stop()
+end
+
+local function path_poly(a, pts)
+    a:move_to(pts[1], pts[2])
+    for i = 3, #pts, 2 do a:line_to(pts[i], pts[i + 1]) end
+end
+
+local function path_ellipse(a, cx, cy, rx, ry)
+    local k = 0.5523
+    a:move_to(cx + rx, cy)
+    a:bezier_curve(cx + rx, cy + ry * k, cx + rx * k, cy + ry, cx, cy + ry)
+    a:bezier_curve(cx - rx * k, cy + ry, cx - rx, cy + ry * k, cx - rx, cy)
+    a:bezier_curve(cx - rx, cy - ry * k, cx - rx * k, cy - ry, cx, cy - ry)
+    a:bezier_curve(cx + rx * k, cy - ry, cx + rx, cy - ry * k, cx + rx, cy)
+end
+
+local function path_line(a, x1, y1, x2, y2, t)
+    local dx, dy = x2 - x1, y2 - y1
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < 0.01 then return end
+    local nx, ny = -dy / len * t / 2, dx / len * t / 2
+    path_poly(a, { x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny })
+end
+
+-- "Local space" helpers: o = { x, y, s }; coordinates are in design units
+-- relative to o.x / o.y and scaled by o.s.
+local function lpts(o, pts)
+    local t = {}
+    for i = 1, #pts, 2 do
+        t[i] = o.x + pts[i] * o.s
+        t[i + 1] = o.y + pts[i + 1] * o.s
+    end
+    return t
+end
+local function lpoly(a, o, pts, col, alpha)
+    art_shape(a, col, alpha, function() path_poly(a, lpts(o, pts)) end)
+end
+local function lellipse(a, o, cx, cy, rx, ry, col, alpha)
+    art_shape(a, col, alpha, function()
+        path_ellipse(a, o.x + cx * o.s, o.y + cy * o.s, rx * o.s, ry * o.s)
+    end)
+end
+local function star_pts(cx, cy, ro, ri, n, rot)
+    local pts = {}
+    for i = 0, n * 2 - 1 do
+        local r = (i % 2 == 0) and ro or ri
+        local ang = rot + i * math.pi / n
+        pts[#pts + 1] = cx + r * math.cos(ang)
+        pts[#pts + 1] = cy + r * math.sin(ang)
+    end
+    return pts
+end
+
+local function sparkle4(a, o, cx, cy, r, col)
+    local q = r * 0.2
+    lpoly(a, o, { cx, cy - r, cx + q, cy - q, cx + r, cy, cx + q, cy + q,
+                  cx, cy + r, cx - q, cy + q, cx - r, cy, cx - q, cy - q }, col)
+end
+
+-- ---------------- Christmas ----------------
+local function xmas_tree(a, o)      -- o = base center, ~46 units tall
+    lellipse(a, o, 0, 0, 20, 2.6, hex_to_ass("FFFFFF"), 0x58)
+    lpoly(a, o, { -2.6, -7, 2.6, -7, 2.6, 0, -2.6, 0 }, hex_to_ass("7A4A24"))
+    lpoly(a, o, { -16, -6, 16, -6, 0, -21 }, hex_to_ass("1B7F3C"))
+    lpoly(a, o, { -13, -15, 13, -15, 0, -30 }, hex_to_ass("24A04E"))
+    lpoly(a, o, { -10, -25, 10, -25, 0, -39 }, hex_to_ass("34C760"))
+    -- snow on the tips of the tiers
+    lpoly(a, o, { -3.2, -34, 3.2, -34, 0, -39 }, hex_to_ass("F4FBFF"), 0x30)
+    lpoly(a, o, { -5.2, -25.8, 5.2, -25.8, 2.8, -30, -2.8, -30 }, hex_to_ass("F4FBFF"), 0x50)
+    lpoly(a, o, star_pts(0, -40.5, 5.2, 2.3, 5, -math.pi / 2), hex_to_ass("FFD24A"))
+    local orn = {
+        { -8, -9, "E63946" }, { 8, -10, "FFD24A" }, { -4, -19, "5AC8FA" },
+        { 5, -20, "E63946" }, { -1.5, -31, "FFD24A" }, { 3, -29, "5AC8FA" },
+    }
+    for _, d in ipairs(orn) do
+        lellipse(a, o, d[1], d[2], 1.9, 1.9, hex_to_ass(d[3]))
+    end
+end
+
+local function xmas_gift(a, o)      -- o = base center
+    lellipse(a, o, 0, 0, 12, 2.2, hex_to_ass("FFFFFF"), 0x58)
+    lpoly(a, o, { -8, -11, 8, -11, 8, 0, -8, 0 }, hex_to_ass("D62839"))
+    lpoly(a, o, { -9, -15, 9, -15, 9, -10.5, -9, -10.5 }, hex_to_ass("A81C2C"))
+    lpoly(a, o, { -1.6, -15, 1.6, -15, 1.6, 0, -1.6, 0 }, hex_to_ass("FFD24A"))
+    lellipse(a, o, -3.4, -17.4, 3.4, 2.3, hex_to_ass("FFD24A"))
+    lellipse(a, o, 3.4, -17.4, 3.4, 2.3, hex_to_ass("FFD24A"))
+    lellipse(a, o, 0, -16.2, 1.7, 1.7, hex_to_ass("E8B923"))
+end
+
+local function snowflake(a, o, cx, cy, r)
+    art_shape(a, hex_to_ass("E6F6FF"), 0x20, function()
+        for k = 0, 2 do
+            local ang = k * math.pi / 3
+            local dx, dy = math.cos(ang) * r, math.sin(ang) * r
+            path_line(a, o.x + (cx - dx) * o.s, o.y + (cy - dy) * o.s,
+                o.x + (cx + dx) * o.s, o.y + (cy + dy) * o.s, math.max(1.1 * o.s, 1))
+        end
+        path_ellipse(a, o.x + cx * o.s, o.y + cy * o.s, 1.2 * o.s, 1.2 * o.s)
+    end)
+end
+
+-- ---------------- Halloween ----------------
+local function hw_pumpkin(a, o)     -- o = base center, ~34 units tall
+    lellipse(a, o, 0, 0, 20, 2.2, hex_to_ass("000000"), 0x70)
+    lellipse(a, o, -9.5, -13, 10.5, 12.5, hex_to_ass("E85D04"))
+    lellipse(a, o, 9.5, -13, 10.5, 12.5, hex_to_ass("E85D04"))
+    lellipse(a, o, 0, -13.5, 10, 13.5, hex_to_ass("FF8A1F"))
+    lpoly(a, o, { -2.2, -26, 2.2, -26, 3.6, -33, -0.6, -32 }, hex_to_ass("5C9A1E"))
+    local face = hex_to_ass("1A0C03")
+    lpoly(a, o, { -9, -15, -3.2, -15, -6.2, -21 }, face)
+    lpoly(a, o, { 3.2, -15, 9, -15, 6.2, -21 }, face)
+    lpoly(a, o, { -1.3, -12.5, 1.3, -12.5, 0, -14.8 }, face)
+    lpoly(a, o, { -10, -10, -7, -7.4, -3.5, -10, 0, -7.4, 3.5, -10, 7, -7.4, 10, -10,
+                  7.5, -4.6, 3.8, -3.2, 0, -3, -3.8, -3.2, -7.5, -4.6 }, face)
+end
+
+local function hw_bat(a, o)         -- o = center
+    local c1, c2 = hex_to_ass("7B49C0"), hex_to_ass("9A6BDC")
+    local wing = { 1, -1.5, 4.5, -5.5, 10, -7.5, 14, -5.5, 11.8, -3.6, 10.2, -1.2,
+                   8, -3, 6, 0.4, 4, -1.2, 1.5, 1 }
+    local mir = {}
+    for i = 1, #wing, 2 do mir[i] = -wing[i]; mir[i + 1] = wing[i + 1] end
+    lpoly(a, o, wing, c1)
+    lpoly(a, o, mir, c1)
+    lellipse(a, o, 0, 0.5, 2.3, 3.3, c2)
+    lellipse(a, o, 0, -3, 2, 2, c2)
+    lpoly(a, o, { -1.9, -4.2, -0.9, -6.8, -0.2, -4.6 }, c2)
+    lpoly(a, o, { 1.9, -4.2, 0.9, -6.8, 0.2, -4.6 }, c2)
+    lellipse(a, o, -0.8, -3.2, 0.55, 0.55, hex_to_ass("FFE066"))
+    lellipse(a, o, 0.8, -3.2, 0.55, 0.55, hex_to_ass("FFE066"))
+end
+
+local function hw_moon(a, o, r)     -- o = center
+    lellipse(a, o, 0, 0, r, r, hex_to_ass("FFE9A8"))
+    lellipse(a, o, r * 0.5, -r * 0.15, r * 0.84, r * 0.84, C.panel)
+end
+
+local function hw_web(a, o)         -- o = top-right corner of the banner
+    local R = 40
+    local col, alpha = hex_to_ass("D8D2E6"), 0x48
+    local angs = { 0, 22.5, 45, 67.5, 90 }
+    local dirs = {}
+    for i, d in ipairs(angs) do
+        local r = math.rad(d)
+        dirs[i] = { -math.cos(r), math.sin(r) }
+    end
+    art_shape(a, col, alpha, function()
+        for _, d in ipairs(dirs) do
+            path_line(a, o.x, o.y, o.x + d[1] * R * o.s, o.y + d[2] * R * o.s, math.max(0.9 * o.s, 1))
+        end
+        for _, f in ipairs({ 0.3, 0.55, 0.8, 1.0 }) do
+            for i = 1, #dirs - 1 do
+                local x1, y1 = dirs[i][1] * R * f, dirs[i][2] * R * f
+                local x2, y2 = dirs[i + 1][1] * R * f, dirs[i + 1][2] * R * f
+                -- slight sag toward the corner makes it read as a web
+                local mx, my = (x1 + x2) / 2 * 0.94, (y1 + y2) / 2 * 0.94
+                path_line(a, o.x + x1 * o.s, o.y + y1 * o.s, o.x + mx * o.s, o.y + my * o.s,
+                    math.max(0.9 * o.s, 1))
+                path_line(a, o.x + mx * o.s, o.y + my * o.s, o.x + x2 * o.s, o.y + y2 * o.s,
+                    math.max(0.9 * o.s, 1))
+            end
+        end
+    end)
+    -- little spider hanging from the web
+    local hx = dirs[4][1] * R * 0.8
+    local hy = dirs[4][2] * R * 0.8
+    local sy_ = 41
+    local sp = hex_to_ass("B9A6DA")
+    art_shape(a, sp, 0x20, function()
+        path_line(a, o.x + hx * o.s, o.y + hy * o.s, o.x + hx * o.s, o.y + (sy_ - 2) * o.s,
+            math.max(0.7 * o.s, 1))
+        path_ellipse(a, o.x + hx * o.s, o.y + sy_ * o.s, 2.6 * o.s, 2.8 * o.s)
+        for k = -1, 1, 2 do
+            for j = 0, 3 do
+                local yy = sy_ - 2 + j * 1.6
+                path_line(a, o.x + hx * o.s, o.y + yy * o.s,
+                    o.x + (hx + k * 5.2) * o.s, o.y + (yy + (j - 1.5) * 1.5) * o.s,
+                    math.max(0.8 * o.s, 1))
+            end
+        end
+    end)
+end
+
+-- ---------------- New Year ----------------
+local function ny_burst(a, o, r, c1, c2)   -- o = center
+    local rays = { {}, {} }
+    for i = 0, 11 do
+        local ang = i * math.pi / 6
+        local cs, sn = math.cos(ang), math.sin(ang)
+        local long = (i % 2 == 0)
+        local r0, r1 = r * 0.3, r * (long and 0.78 or 0.6)
+        local list = rays[long and 1 or 2]
+        list[#list + 1] = { cs * r0, sn * r0, cs * r1, sn * r1, cs * r * 0.97, sn * r * 0.97,
+                            long and 1.7 or 1.3 }
+    end
+    for idx, col in ipairs({ c1, c2 }) do
+        art_shape(a, col, 0, function()
+            for _, d in ipairs(rays[idx]) do
+                path_line(a, o.x + d[1] * o.s, o.y + d[2] * o.s, o.x + d[3] * o.s, o.y + d[4] * o.s,
+                    math.max(1.3 * o.s, 1))
+                path_ellipse(a, o.x + d[5] * o.s, o.y + d[6] * o.s, d[7] * o.s, d[7] * o.s)
+            end
+            if idx == 1 then path_ellipse(a, o.x, o.y, 2.2 * o.s, 2.2 * o.s) end
+        end)
+    end
+end
+
+local function ny_confetti(a, o, list)  -- list of { cx, cy, angle_deg, colour }
+    local seen = {}
+    for _, d in ipairs(list) do
+        if not seen[d[4]] then
+            seen[d[4]] = true
+            art_shape(a, d[4], 0, function()
+                for _, e in ipairs(list) do
+                    if e[4] == d[4] then
+                        local ang = math.rad(e[3])
+                        local cs, sn = math.cos(ang), math.sin(ang)
+                        local w, h = 2.6, 1.3
+                        local pts = {}
+                        for _, p in ipairs({ { -w, -h }, { w, -h }, { w, h }, { -w, h } }) do
+                            pts[#pts + 1] = o.x + (e[1] + p[1] * cs - p[2] * sn) * o.s
+                            pts[#pts + 1] = o.y + (e[2] + p[1] * sn + p[2] * cs) * o.s
+                        end
+                        path_poly(a, pts)
+                    end
+                end
+            end)
+        end
+    end
+end
+
+-- ---------------- Part library ----------------
+-- A theme file (data/themes/<id>.dat) describes its banner with lines such as
+--   art = tree  dx=24  ext=22
+-- Every name registered below is a part a theme can place. The keys each part
+-- understands are documented in data/themes/README.txt.
+local PARTS = {}
+
+local function num(p, key, default)
+    local v = tonumber(p[key])
+    if v == nil then return default end
+    return v
+end
+
+-- Color given as RRGGBB or as the name of a theme color. Returns a function, so
+-- theme colors are read when the art is drawn.
+local function color(p, key, default)
+    local v = p[key] or default
+    local hex = hex_to_ass(v)
+    if hex then return function() return hex end end
+    return function() return C[v] or C.accent end
+end
+
+-- kind: "base" stands on the ground line, "top" is anchored to the top edge,
+-- "at" is centered at height y. ext = default half width (number or function(p)).
+-- make(p) returns draw(a, o) with o = { x, y, s } (see "local space" above).
+local function part(name, kind, y, ext, make)
+    PARTS[name] = { kind = kind, y = y, ext = ext, make = make }
+end
+
+part("tree", "base", nil, 22, function() return xmas_tree end)
+part("gift", "base", nil, 13, function() return xmas_gift end)
+part("snowflake", "at", 12, 4, function(p)
+    local r = num(p, "r", 3)
+    return function(a, o) snowflake(a, o, 0, 0, r) end
+end)
+
+part("pumpkin", "base", nil, 21, function() return hw_pumpkin end)
+part("bat", "at", 17, 14, function() return hw_bat end)
+part("moon", "at", 17, 10, function(p)
+    local r = num(p, "r", 9.5)
+    return function(a, o) hw_moon(a, o, r) end
+end)
+part("web", "top", nil, 40, function() return hw_web end)
+
+part("burst", "at", 24, function(p) return num(p, "r", 14) end, function(p)
+    local r, c1, c2 = num(p, "r", 14), color(p, "c1", "FFD54A"), color(p, "c2", "FFFFFF")
+    return function(a, o) ny_burst(a, o, r, c1(), c2()) end
+end)
+part("confetti", "top", nil, 4, function(p)
+    local y, angle, col = num(p, "y", 20), num(p, "angle", 0), color(p, "c", "FFD54A")
+    return function(a, o) ny_confetti(a, o, { { 0, y, angle, col() } }) end
+end)
+
+part("star", "at", 12, function(p) return num(p, "r", 4.5) end, function(p)
+    local r, col = num(p, "r", 4.5), color(p, "c", "FFFFFF")
+    return function(a, o) sparkle4(a, o, 0, 0, r, col()) end
+end)
+part("dot", "at", 20, function(p) return num(p, "r", 1.2) end, function(p)
+    local r, col = num(p, "r", 1.2), color(p, "c", "FFFFFF")
+    local alpha = math.max(0, math.min(255, math.floor(num(p, "alpha", 0))))
+    return function(a, o) lellipse(a, o, 0, 0, r, r, col(), alpha) end
+end)
+
+-- ---------------- Midnight (moon, ringed planet, comet) ----------------
+do
+    local violet, sky = hex_to_ass("8B7CFF"), hex_to_ass("38BDF8")
+    local ice, white, lilac = hex_to_ass("E6ECFF"), hex_to_ass("FFFFFF"), hex_to_ass("B7ACFF")
+
+    local function planet(a, o)
+        lellipse(a, o, 0, 0, 15.5, 3.8, sky, 0x50)          -- ring (back)
+        lellipse(a, o, 0, 0, 7.6, 7.6, violet)
+        lellipse(a, o, -2.4, -2.6, 3.2, 3.2, lilac, 0x60)
+        local pts = {}                                      -- ring (front band)
+        for i = 0, 12 do
+            local t = math.pi * i / 12
+            pts[#pts + 1] = math.cos(t) * 15.5
+            pts[#pts + 1] = math.sin(t) * 3.8
+        end
+        for i = 12, 0, -1 do
+            local t = math.pi * i / 12
+            pts[#pts + 1] = math.cos(t) * 15.5
+            pts[#pts + 1] = math.sin(t) * 1.9
+        end
+        lpoly(a, o, pts, sky)
+    end
+    local function comet(a, o)   -- o = head; the tail trails up and to the right
+        lpoly(a, o, { 0, -1.1, 22, -9, 22, -7.4, 0, 1.1 }, sky, 0x60)
+        lpoly(a, o, { 0, -0.8, 12, -5.3, 12, -4.3, 0, 0.8 }, ice, 0x30)
+        lellipse(a, o, 0, 0, 1.9, 1.9, white)
+    end
+
+    part("crescent", "at", 24, 13, function(p)
+        local col = color(p, "c", "E6ECFF")
+        return function(a, o)
+            lellipse(a, o, 0, 0, 12, 12, col())
+            lellipse(a, o, 5.4, -2.4, 10.2, 10.2, C.panel)   -- bite that makes the crescent
+        end
+    end)
+    part("planet", "at", 27, 16, function() return planet end)
+    part("comet", "at", 30, 4, function() return comet end)
+end
+
+-- ---------------- Retro (pixel sprites, game controller, arcade joystick) ----------------
+do
+    local amber, green, teal = hex_to_ass("D4A94A"), hex_to_ass("9CCB7A"), hex_to_ass("7FB6A4")
+    local red, cream = hex_to_ass("C45C4A"), hex_to_ass("DDE8CF")
+
+    local SHAPES = {
+        invader = {
+            "..X.....X..", "...X...X...", "..XXXXXXX..", ".XX.XXX.XX.",
+            "XXXXXXXXXXX", "X.XXXXXXX.X", "X.X.....X.X", "...XX.XX...",
+        },
+        squid = {
+            "...XX...", "..XXXX..", ".XXXXXX.", "XX.XX.XX",
+            "XXXXXXXX", "..X..X..", ".X.XX.X.", "X.X..X.X",
+        },
+        heart = { ".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..." },
+        diamond = { "..X..", ".XXX.", "XXXXX", ".XXX.", "..X.." },
+    }
+
+    -- Pixel sprite: one ASS event for the whole sprite, one square per "X".
+    local function draw_sprite(a, o, rows, px, col)
+        local h, w = #rows, #rows[1]
+        art_shape(a, col, 0, function()
+            for r = 1, h do
+                local line = rows[r]
+                for c = 1, w do
+                    if line:sub(c, c) == "X" then
+                        local x0, y0 = (c - 1 - w / 2) * px, (r - 1 - h / 2) * px
+                        path_poly(a, lpts(o, { x0, y0, x0 + px, y0, x0 + px, y0 + px, x0, y0 + px }))
+                    end
+                end
+            end
+        end)
+    end
+    -- Generic game controller: body, d-pad, 4 face buttons, shoulders.
+    local function gamepad(a, o)
+        lpoly(a, o, { -14, -9, 14, -9, 19, -8, 23, -4, 26, 5, 26, 10, 23, 11.5, 19, 9, 15, 5,
+                      -15, 5, -19, 9, -23, 11.5, -26, 10, -26, 5, -23, -4, -19, -8 }, green)
+        lpoly(a, o, { -20, -11.5, -11, -11.5, -11, -8.5, -20, -8.5 }, teal)    -- left shoulder
+        lpoly(a, o, { 11, -11.5, 20, -11.5, 20, -8.5, 11, -8.5 }, teal)        -- right shoulder
+        lpoly(a, o, { -15.6, -5.5, -12.4, -5.5, -12.4, -2.6, -9.5, -2.6, -9.5, 0.6, -12.4, 0.6,
+                      -12.4, 3.5, -15.6, 3.5, -15.6, 0.6, -18.5, 0.6, -18.5, -2.6, -15.6, -2.6 }, C.panel)  -- d-pad
+        for _, b in ipairs({ { 14, -4.6 }, { 17.6, -1 }, { 14, 2.6 }, { 10.4, -1 } }) do
+            lellipse(a, o, b[1], b[2], 2, 2, C.panel)                    -- face buttons
+        end
+        lpoly(a, o, { -6, -1, -2, -1, -2, 0.6, -6, 0.6 }, C.panel)       -- select / start
+        lpoly(a, o, { 2, -1, 6, -1, 6, 0.6, 2, 0.6 }, C.panel)
+    end
+    -- Generic arcade joystick: base plate, shaft and red ball.
+    local function joystick(a, o)
+        lpoly(a, o, { -10, 6, 10, 6, 12.5, 11, -12.5, 11 }, amber)
+        lpoly(a, o, { -1.3, -6, 1.3, -6, 1.3, 6, -1.3, 6 }, cream)
+        lellipse(a, o, 0, -9, 5, 5, red)
+        lellipse(a, o, -1.6, -10.6, 1.6, 1.3, cream, 0x60)
+    end
+
+    local function rows_of(p) return SHAPES[p.shape or "invader"] or SHAPES.invader end
+    part("sprite", "at", 20, function(p) return #rows_of(p)[1] * num(p, "px", 2) / 2 end, function(p)
+        local rows, px, col = rows_of(p), num(p, "px", 2), color(p, "c", "D4A94A")
+        return function(a, o) draw_sprite(a, o, rows, px, col()) end
+    end)
+    part("gamepad", "at", 26, 26, function() return gamepad end)
+    part("joystick", "at", 26, 12, function() return joystick end)
+end
+
+-- ---------------- Cyberpunk (neon skyline, synthwave sun, flying cars) ----------------
+do
+    local cyan, mag = hex_to_ass("00E5FF"), hex_to_ass("FF2BD6")
+    local body, white = hex_to_ass("1F1442"), hex_to_ass("F5F0FF")
+    local wins = { cyan, mag, hex_to_ass("FFE600") }
+
+    -- Tower with a neon roof line and a deterministic pattern of lit windows.
+    local function building(a, o, w, h, seed, edge, antenna)
+        local hw = w / 2
+        lpoly(a, o, { -hw, -h, hw, -h, hw, 0, -hw, 0 }, body)
+        lpoly(a, o, { -hw, -h, hw, -h, hw, -h + 1.1, -hw, -h + 1.1 }, edge)
+        if antenna then
+            lpoly(a, o, { -0.4, -h - 7, 0.4, -h - 7, 0.4, -h, -0.4, -h }, edge)
+            lellipse(a, o, 0, -h - 7.5, 1.3, 1.3, mag)
+        end
+        local nx, ny = math.floor((w - 2) / 4), math.floor((h - 5) / 5)
+        local x0 = -(nx * 4 - 1.6) / 2
+        local groups = { {}, {}, {} }
+        for j = 0, ny - 1 do
+            for i = 0, nx - 1 do
+                local v = (i * 7 + j * 5 + seed * 3) % 7
+                if v < 3 then
+                    local wx, wy = x0 + i * 4, -h + 4 + j * 5
+                    local g = groups[v + 1]
+                    g[#g + 1] = { wx, wy, wx + 2.4, wy, wx + 2.4, wy + 2.4, wx, wy + 2.4 }
+                end
+            end
+        end
+        for k = 1, 3 do
+            local g = groups[k]
+            if #g > 0 then
+                art_shape(a, wins[k], 0x18, function()
+                    for _, p in ipairs(g) do path_poly(a, lpts(o, p)) end
+                end)
+            end
+        end
+    end
+    -- Synthwave sun: horizontal bands with growing gaps toward the bottom.
+    local SUN_BANDS = {
+        { -17, -10, "FFE600" }, { -10, -4, "FFB000" }, { -4, 1.5, "FF6A3D" },
+        { 3.5, 6.5, "FF3D8B" }, { 8.5, 10.8, "FF2BD6" }, { 12.5, 14.2, "D81BE0" },
+        { 15.5, 16.6, "A312D6" },
+    }
+    local function sun(a, o)
+        local r = 17
+        lellipse(a, o, 0, 0, r * 1.22, r * 1.22, mag, 0xE6)   -- soft glow
+        for _, b in ipairs(SUN_BANDS) do
+            local pts, n = {}, 8
+            for i = 0, n do
+                local y = b[1] + (b[2] - b[1]) * i / n
+                pts[#pts + 1] = math.sqrt(math.max(r * r - y * y, 0))
+                pts[#pts + 1] = y
+            end
+            for i = n, 0, -1 do
+                local y = b[1] + (b[2] - b[1]) * i / n
+                pts[#pts + 1] = -math.sqrt(math.max(r * r - y * y, 0))
+                pts[#pts + 1] = y
+            end
+            lpoly(a, o, pts, hex_to_ass(b[3]))
+        end
+    end
+    local function car(a, o)   -- flies to the left, light trail behind
+        lpoly(a, o, { 5, -1.2, 30, -0.3, 30, 0.7, 5, 1.6 }, mag, 0x60)
+        lpoly(a, o, { 5, -0.5, 18, -0.1, 18, 0.4, 5, 0.9 }, white, 0x50)
+        lellipse(a, o, 0, 0, 8, 2.6, cyan)
+        lellipse(a, o, -1.2, -2, 3.8, 2.4, white)
+        lellipse(a, o, 6.6, 0.2, 1.2, 1, mag)
+    end
+
+    part("building", "base", nil, function(p) return num(p, "w", 16) / 2 end, function(p)
+        local w, h, seed = num(p, "w", 16), num(p, "h", 30), num(p, "seed", 1)
+        local edge, antenna = color(p, "c", "00E5FF"), (p.antenna ~= nil and p.antenna ~= "0")
+        return function(a, o) building(a, o, w, h, seed, edge(), antenna) end
+    end)
+    part("sun", "at", 25, 21, function() return sun end)
+    part("car", "at", 15, 9, function() return car end)
+end
+
+-- ---------------- Scenes ----------------
+-- A scene is built once per theme from its "art" lines (see data/themes/).
+local function make_item(def, p)
+    local s = num(p, "s", 1)
+    local ext = def.ext
+    if type(ext) == "function" then ext = ext(p) end
+    local y, kind, draw = num(p, "y", def.y or 0), def.kind, def.make(p)
+    return {
+        dx = num(p, "dx", 0),
+        ext = num(p, "ext", ext * s),
+        fn = function(a, x, y0, u)
+            local oy = y0 + y * u
+            if kind == "base" then oy = y0 + 47 * u elseif kind == "top" then oy = y0 end
+            draw(a, { x = x, y = oy, s = u * s })
+        end,
+    }
+end
+
+local scenes = {}   -- theme id -> list of items, or false when the theme has no art
+
+local function scene_for(name)
+    local scene = scenes[name]
+    if scene == nil then
+        scene = false
+        local th = THEMES[name]
+        if th and th.art and #th.art > 0 then
+            local list = {}
+            for _, e in ipairs(th.art) do
+                local def = PARTS[e.name]
+                local ok, item
+                if def then ok, item = pcall(make_item, def, e.p) end
+                if ok then
+                    list[#list + 1] = item
+                else
+                    msg.warn("MSC overlay: skipped art '" .. e.name .. "' in theme " .. name)
+                end
+            end
+            if #list > 0 then scene = list end
+        end
+        scenes[name] = scene
+    end
+    return scene
+end
+
+-- The art is static, so its ASS text is built once per theme/geometry and then
+-- replayed. This avoids regenerating ~100 shapes on every hover re-render.
+local art_cache, art_cache_n = {}, 0
+
+function draw_season_art(a, name, rx, y0, h, maxw)
+    local scene = scene_for(name)
+    if not scene or h <= 0 then return end
+    local u = h / ART_H
+    local avail = math.min(maxw / u, ART_MAX)
+    if avail < ART_MIN then return end
+
+    local key = string.format("%s|%.1f|%.1f|%.1f|%.1f", name, rx, y0, h, avail)
+    local cached = art_cache[key]
+    if cached then
+        a:new_event()
+        a:append(cached)
+        return
+    end
+
+    local start = #a.text
+    for _, it in ipairs(scene) do
+        if it.dx + it.ext <= avail then it.fn(a, rx - it.dx * u, y0, u) end
+    end
+    -- keep the generated text (without its leading event separator) for next time
+    if art_cache_n >= 8 then art_cache, art_cache_n = {}, 0 end  -- e.g. after many resizes
+    art_cache[key] = (a.text:sub(start + 1):gsub("^\n", ""))
+    art_cache_n = art_cache_n + 1
+end
+
+function has_season_art(name) return scene_for(name) and true or false end
+end
+build_season_art()
+end
+
 -- ------------------------------------------------------------
 -- Text truncation
 -- ------------------------------------------------------------
@@ -1692,11 +2657,15 @@ local function draw_card(a, q, px, py, cardw, cardh, sel)
         check_icon(a, px + cardw - 30 * sx, py + 42 * sy, 11 * sx, C.accent)
     end
 
-    local ed = sel and C.accent or C.cardedge
-    rect(a, px, py, cardw, 1, ed, 0x10)
-    rect(a, px, py + cardh - 1, cardw, 1, ed, 0x10)
-    rect(a, px, py, 1, cardh, ed, 0x10)
-    rect(a, px + cardw - 1, py, 1, cardh, ed, 0x10)
+    -- 1px border: four strips drawn as a single ASS event.
+    a:new_event()
+    a:append(string.format("{\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H10&}", sel and C.accent or C.cardedge))
+    a:draw_start()
+    a:rect_cw(px, py, px + cardw, py + 1)
+    a:rect_cw(px, py + cardh - 1, px + cardw, py + cardh)
+    a:rect_cw(px, py + 1, px + 1, py + cardh - 1)
+    a:rect_cw(px + cardw - 1, py + 1, px + cardw, py + cardh - 1)
+    a:draw_stop()
 
     local icon_x = px + 22 * sx
     local icon_y = py + cardh / 2
@@ -1704,9 +2673,10 @@ local function draw_card(a, q, px, py, cardw, cardh, sel)
 
     local text_start_x = icon_x + 20 * sx
     local max_text_width = (px + cardw - 12 * sx) - text_start_x
+    local label_max_width = q.swatch and (max_text_width - 58 * sx) or max_text_width
     local label_font_size = 16.5 * sx
     local sub_font_size = 12.6 * sx
-    local truncated_label = truncate_text(q.label, max_text_width, label_font_size)
+    local truncated_label = truncate_text(q.label, label_max_width, label_font_size)
     local sub_val = type(q.sub) == "function" and q.sub() or q.sub
     local truncated_sub = sub_val and truncate_text(sub_val, max_text_width, sub_font_size) or nil
 
@@ -1716,12 +2686,33 @@ local function draw_card(a, q, px, py, cardw, cardh, sel)
         text(a, text_start_x, py + 18 * sy + 20 * sy, truncated_sub,
             C.faint, sub_font_size, false, 4)
     end
+
+    -- Optional color preview (theme cards): small squares, top-right.
+    if q.swatch then
+        local ss, sg = 10 * sx, 3 * sx
+        local total = #q.swatch * ss + (#q.swatch - 1) * sg
+        local bx0 = px + cardw - 12 * sx - total
+        local by0 = py + 11 * sy
+        a:new_event()
+        a:append(string.format("{\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H90&}", C.hi))
+        a:draw_start()
+        for i = 1, #q.swatch do
+            local x0 = bx0 + (i - 1) * (ss + sg)
+            a:rect_cw(x0 - 1, by0 - 1, x0 + ss + 1, by0 + ss + 1)
+        end
+        a:draw_stop()
+        for i, col in ipairs(q.swatch) do
+            rect(a, bx0 + (i - 1) * (ss + sg), by0, ss, ss, col, 0)
+        end
+    end
 end
 
 function render()
     if not visible then
-        ov.data = ""
-        ov:update()
+        if ov.data ~= "" then
+            ov.data = ""
+            ov:update()
+        end
         return
     end
 
@@ -1761,10 +2752,8 @@ function render()
     rect(a, X(P.x) - 1, Y(P.y) - 1, P.w * sx + 2, P.h * sy + 2, C.edge, 0x10)
     rect(a, X(P.x), Y(P.y), P.w * sx, P.h * sy, C.panel, 0x0A)
 
-    -- ============================================================
     -- Header
     -- Order: [Title] | [🎮 Device + 🔊 Audio] | [📺 Status + 🖥 GPU] | [SS][REC] | [EN] 📌 ✕
-    -- ============================================================
     local hy  = Y(P.y)
     local hcy = hy + 32 * sy
 
@@ -1854,7 +2843,26 @@ function render()
     local icon_hover_size = icon_base_size * 1.15
 
     -- Row 1: Native Resolution (Top)
-    text(a, info_icon_cx, row1_y, "\u{1F4FA}", w and C.green or C.amber, icon_base_size, false, 5)
+    -- The TV icon is also the FPS toggle (click = auto -> 30 -> 60 -> 120 -> auto, handled
+    -- by fps_switcher.lua). Color: green = auto / native fps, yellow = above native,
+    -- dark red = below native, dim = native fps not known yet (forced at start).
+    local fps_rel = mp.get_property("user-data/capture_fps_rel")
+    local tv_color
+    if not w then tv_color = C.amber
+    elseif fps_rel == "lower" then tv_color = C.dark_red
+    elseif fps_rel == "higher" then tv_color = C.btn_yellow
+    elseif fps_rel == "unknown" then tv_color = C.dim
+    else tv_color = C.green end
+
+    hit.fps_icon = {
+        info_icon_cx - icon_hit_size / 2,
+        row1_y - icon_hit_size / 2,
+        info_icon_cx + icon_hit_size / 2,
+        row1_y + icon_hit_size / 2,
+    }
+    local tv_draw_color = hover.fps_icon and C.hi or tv_color
+    local tv_draw_size = hover.fps_icon and icon_hover_size or icon_base_size
+    text(a, info_icon_cx, row1_y, "\u{1F4FA}", tv_draw_color, tv_draw_size, false, 5)
     text(a, info_text_x, row1_y + 2 * sy, st, C.text, 16 * sx, false, 4)
 
     -- Row 2: GPU Resolution (Bottom)
@@ -1873,42 +2881,14 @@ function render()
     local gpu_icon_type = "native"
     local gpu_color = C.dim
 
-    -- If the effective resolution matches the native height, or it's set to auto, show "Native Resolution"
-    if cur_res_val == "auto" or (gpu_res_h > 0 and gpu_res_h == native_h) then
-        gpu_label = T("Native Resolution")
-        gpu_icon_type = "native"
-        gpu_color = C.dim
-    elseif gpu_res_h > 0 and native_h > 0 then
-        local current_res_obj = nil
-        for _, r in ipairs(resolutions) do
-            if r.val == cur_res_val then
-                current_res_obj = r
-                break
-            end
-        end
-
-        -- Fallback: match by height if the property stores just the height
-        if not current_res_obj then
-            local _, ph = cur_res_val:match("(%d+)x(%d+)")
-            local h_str = ph and ph or cur_res_val
-            for _, r in ipairs(resolutions) do
-                local _, rh = r.val:match("(%d+)x(%d+)")
-                if rh == h_str then
-                    current_res_obj = r
-                    break
-                end
-            end
-        end
-
-        if gpu_res_h > native_h then
-            gpu_label = current_res_obj and current_res_obj.label or (gpu_res_h .. "p")
-            gpu_icon_type = "up"
-            gpu_color = C.btn_yellow
-        elseif gpu_res_h < native_h then
-            gpu_label = current_res_obj and current_res_obj.label or (gpu_res_h .. "p")
-            gpu_icon_type = "down"
-            gpu_color = C.dark_red
-        end
+    -- Auto or equal to the native height shows "Native Resolution"; otherwise
+    -- the chosen resolution, marked as upscaled (up) or downscaled (down).
+    if gpu_res_h > 0 and native_h > 0 and gpu_res_h ~= native_h then
+        local ri = find_res_index(cur_res_val)
+        local up = gpu_res_h > native_h
+        gpu_label = ri and resolutions[ri].label or (gpu_res_h .. "p")
+        gpu_icon_type = up and "up" or "down"
+        gpu_color = up and C.btn_yellow or C.dark_red
     end
 
     hit.res_icon = {
@@ -1921,20 +2901,15 @@ function render()
     local res_icon_color = hover.res_icon and C.hi or gpu_color
     local res_icon_size = hover.res_icon and icon_hover_size or icon_base_size
 
-    if gpu_icon_type == "native" then
-        text(a, info_icon_cx, row2_y, "\u{1F5A5}\u{FE0F}", res_icon_color, res_icon_size, false, 5)
-    elseif gpu_icon_type == "up" then
-        text(a, info_icon_cx, row2_y, "\u{23EB}\u{FE0F}", res_icon_color, res_icon_size, false, 5)
-    elseif gpu_icon_type == "down" then
-        text(a, info_icon_cx, row2_y, "\u{23EC}\u{FE0F}", res_icon_color, res_icon_size, false, 5)
-    end
+    local gpu_icons = { native = "\u{1F5A5}\u{FE0F}", up = "\u{23EB}\u{FE0F}", down = "\u{23EC}\u{FE0F}" }
+    text(a, info_icon_cx, row2_y, gpu_icons[gpu_icon_type], res_icon_color, res_icon_size, false, 5)
 
     text(a, info_text_x, row2_y + 2 * sy, gpu_label, gpu_color, 16 * sx, (gpu_color ~= C.dim), 4)
 
     -- Separator: end of the info block, start of the action buttons.
     rect(a, X(A_status_bar), bar_y, 1, bar_h, C.edge, 0x00)
 
-    -- 4. Buttons [SCREENSHOT] [RECORD] — balanced inside slot.
+    -- 4. Buttons [SCREENSHOT] [RECORD], balanced inside their slot.
     local btn_h   = 30 * sy
     local btn_gap = 8 * sx
     local btn_y   = hcy - btn_h / 2
@@ -2023,31 +2998,55 @@ function render()
 
     local close_arm   = hover.close and (8 * sx * 1.5) or (8 * sx)
     local close_thick = hover.close and (2.5 * sx * 1.5) or (2.5 * sx)
-    local close_col   = hover.close and "00008B" or C.accent
+    local close_col   = hover.close and C.close_hover or C.accent
     cross(a, ix, iy, close_arm, close_thick, close_col)
 
-    -- ============================================================
     -- Left sidebar
-    -- ============================================================
     local bx, by = X(P.x), hy + HH * sy
     rect(a, bx + SW * sx, by, 1, (P.h - HH) * sy, C.edge, 0x10)
     for i, s in ipairs(SECTIONS) do
-        local ry = by + (14 + (i - 1) * RHROW) * sy
-        hit.side[i] = { bx, ry, bx + SW * sx, ry + RHROW * sy }
-        if i == section then
-            rect(a, bx, ry, SW * sx, RHROW * sy, C.active, 0x18)
-            rect(a, bx, ry, 3 * sx, RHROW * sy, C.accent, 0)
-        end
-        text(a, bx + 24 * sx, ry + 16 * sy, s.name, C.hi, 20 * sx, i == section)
-        local bd = s.badge and s.badge()
-        if bd then
-            text(a, bx + (SW - 20) * sx, ry + 16 * sy, bd,
-                s.key_en == "audio" and C.accent or C.faint, 11 * sx, true, 6)
+        if not s.hidden then
+            local ry = by + (14 + (i - 1) * RHROW) * sy
+            hit.side[i] = { bx, ry, bx + SW * sx, ry + RHROW * sy }
+            if i == section then
+                rect(a, bx, ry, SW * sx, RHROW * sy, C.active, 0x18)
+                rect(a, bx, ry, 3 * sx, RHROW * sy, C.accent, 0)
+            end
+            text(a, bx + 24 * sx, ry + 16 * sy, s.name, C.hi, 20 * sx, i == section)
+            local bd = s.badge and s.badge()
+            if bd then
+                text(a, bx + (SW - 20) * sx, ry + 16 * sy, bd,
+                    s.key_en == "audio" and C.accent or C.faint, 11 * sx, true, 6)
+            end
         end
     end
 
     local fy = Y(P.y + P.h) - 34 * sy
     local clean_y = fy - 42 * sy
+
+    -- MENU OPTIONS button (above CLEAN ALL). Highlighted while the themes view is open.
+    local themes_y = clean_y - 42 * sy
+    local on_themes = THEMES_IDX ~= nil and section == THEMES_IDX
+    rect(a, bx + 20 * sx, themes_y - 12 * sy, (SW - 40) * sx, 1, C.edge, 0x10)
+    hit.themes = { bx + 12 * sx, themes_y - 10 * sy, bx + (SW - 12) * sx, themes_y + 22 * sy }
+    if on_themes then
+        rect(a, bx, themes_y - 10 * sy, SW * sx, 32 * sy, C.active, 0x18)
+        rect(a, bx, themes_y - 10 * sy, 3 * sx, 32 * sy, C.accent, 0)
+    elseif hover.themes then
+        rect(a, bx + 12 * sx, themes_y - 10 * sy, (SW - 24) * sx, 30 * sy, C.active, 0x10)
+    end
+    themes_icon(a, bx + 25 * sx, themes_y + 6 * sy)
+    text(a, bx + 41 * sx, themes_y + 6 * sy, T("MENU OPTIONS"),
+        (on_themes or hover.themes) and C.hi or C.faint, 19 * sx, on_themes or hover.themes)
+    -- Active theme icon on the right (hidden for Default). Uses the theme that is
+    -- actually drawn, so a date-forced seasonal theme shows its icon too.
+    do
+        local eff = THEMES[effective_theme(current_theme)]
+        if eff and effective_theme(current_theme) ~= "default" and eff.icon then
+            text(a, bx + (SW - 18) * sx, themes_y + 6 * sy,
+                force_emoji_presentation(eff.icon), C.hi, 17 * sx, false, 6)
+        end
+    end
 
     rect(a, bx + 20 * sx, clean_y - 12 * sy, (SW - 40) * sx, 1, C.edge, 0x10)
     hit.clean = { bx + 12 * sx, clean_y - 10 * sy, bx + (SW - 12) * sx, clean_y + 22 * sy }
@@ -2067,9 +3066,7 @@ function render()
     text(a, bx + 41 * sx, fy + 6 * sy, T("Close MPV-SW-Capture"),
         hover.quit and C.hi or C.faint, 19 * sx, hover.quit)
 
-    -- ============================================================
     -- Content area
-    -- ============================================================
     local s = SECTIONS[section]
     local cx, cw, cy = bx + (SW + 24) * sx, P.w - SW - 48, by + 22 * sy
     local active = s.active and s.active() or nil
@@ -2131,7 +3128,7 @@ function render()
             local mute_icon = audio.muted and "\u{1F507}" or "\u{1F50A}"
             local mute_base_size  = 33 * sx
             local mute_hover_size = mute_base_size * 1.25
-            local mute_color = hover.mute and "0B86B8"
+            local mute_color = hover.mute and C.mute_hover
                             or (audio.muted and C.amber or C.hi)
             local mute_size  = hover.mute and mute_hover_size or mute_base_size
             text(a, mx, my, mute_icon, mute_color, mute_size, false, 5)
@@ -2139,7 +3136,7 @@ function render()
     end
 
     if s.layout == "quick" or s.key_en == "audio" then
-        -- Shift the meters 10 pixels up
+        -- Meters sit 10px higher than the content below them.
         top = top - 10 * sy
 
         draw_meter(T("Volume"),
@@ -2153,13 +3150,11 @@ function render()
         local yy_eff = top + 2 * 34 * sy
         text(a, cx + cw * sx, yy_eff + 2 * sy, eff_str, eff_colour, 13 * sx, false, 6)
 
-        -- Keep the rest of the content (like HELP) 10 pixels higher as well
+        -- Content below the meters (e.g. HELP) starts right after them.
         top = top + 80 * sy
     end
 
-    -- ============================================================
     -- Card grids
-    -- ============================================================
     if s.flat then
         -- Flat layout: headers + all cards visible at once.
         hit.tabs = {}
@@ -2205,9 +3200,23 @@ function render()
         hit.tabs = {}
         local maxright = cx + cw * sx
         local lasty = ty
+        local row1_right = cx -- right edge of the tabs on the first row (for the seasonal art)
+
+-- Estimated text width in "units": bytes are not characters in UTF-8.
+-- 1-byte and 2-byte chars (latin, accents) = latin; 3/4-byte chars (CJK, kana) = wide.
+local function text_units(name, latin, wide)
+    local n = 0
+    for i = 1, #name do
+        local b = name:byte(i)
+        if b < 0x80 or (b >= 0xC0 and b < 0xE0) then n = n + latin
+        elseif b >= 0xE0 then n = n + wide end
+        -- 0x80..0xBF are continuation bytes: already counted by their lead byte
+    end
+    return n
+end
 
         for i, t in ipairs(s.tabs) do
-            local tw = (#t.name * 6.0 + 50) * sx
+            local tw  = (text_units(t.name,  6.0, 14) + 40) * sx
             if tx + tw > maxright and tx > cx then
                 tx = cx
                 ty = ty + 38 * sy
@@ -2222,6 +3231,21 @@ function render()
             hit.tabs[#hit.tabs + 1] = { tx, ty, tx + tw, ty + 30 * sy, index = i, sub = false }
             tx = tx + tw + 8 * sx
             lasty = ty
+            if ty == top then row1_right = tx end
+        end
+
+        -- Theme illustration in the free space to the right of the tab row
+        -- (only themes that have art; includes date-forced seasonal themes).
+        do
+            local eff_name = effective_theme(current_theme)
+            if has_season_art(eff_name) then
+                local meters = (s.layout == "quick" or s.key_en == "audio")
+                local art_y0 = meters and top or (by + 6 * sy)
+                local art_h  = (top + 30 * sy) - art_y0
+                local art_rx = cx + cw * sx
+                draw_season_art(a, eff_name, art_rx, art_y0, art_h,
+                    art_rx - (row1_right + 14 * sx))
+            end
         end
 
         -- Second-level subtabs (e.g. BEZELS -> NSO).
@@ -2235,7 +3259,7 @@ function render()
             ty = lasty + 38 * sy
 
             for i, st in ipairs(g.subtabs) do
-                local stw = (#st.name * 5.0 + 50) * sx
+                local stw = (text_units(st.name, 5.0, 14) + 40) * sx
                 if tx + stw > maxright and tx > cx then
                     tx = cx
                     ty = ty + 38 * sy
@@ -2333,9 +3357,7 @@ function render()
         end
     end
 
-    -- ============================================================
     -- Footer
-    -- ============================================================
     local current_desc = s.description
     if s.tabs and not s.flat and (s.layout == "grid" or s.layout == "quick") then
         local ti = tabs[section] or 1
@@ -2368,17 +3390,33 @@ function render()
         end
     end
 
-    text(a, cx, Y(P.y + P.h) - 29 * sy,
-        T("KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change to next section. [ESC] Close menu."),
-        C.hi, 14.7 * sx, false)
-    text(a, cx, Y(P.y + P.h) - 13 * sy,
-        T("MOUSE: Click any section to choose an option."),
-        C.hi, 14.7 * sx, false)
+    do  -- scoped so render() keeps few active locals
+        local help_kb = T("KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change next section. [ESC] Close menu.")
+        local help_ms = T("MOUSE: Click any section to choose an option.")
+        text(a, cx, Y(P.y + P.h) - 29 * sy, help_kb, C.hi, 14.7 * sx, false)
+        text(a, cx, Y(P.y + P.h) - 13 * sy, help_ms, C.hi, 14.7 * sx, false)
 
-    ov.res_x = ow
-    ov.res_y = oh
-    ov.data = a.text
-    ov:update()
+        -- Theme illustration at the bottom right, beside the KEYBOARD / MOUSE
+        -- help text. Visible in every section, unlike the tab row.
+        do
+            local eff_name = effective_theme(current_theme)
+            if has_season_art(eff_name) then
+                -- UTF-8 character count of the widest help line
+                local _, n1 = help_kb:gsub("[^\128-\191]", "")
+                local _, n2 = help_ms:gsub("[^\128-\191]", "")
+                -- estimated text width (avg glyph ~0.37 em, measured)
+                local text_w = math.max(n1, n2) * 14.7 * sx * 0.37
+                local art_rx = cx + cw * sx
+                draw_season_art(a, eff_name, art_rx, Y(P.y + P.h) - 42 * sy, 40 * sy,
+                    art_rx - (cx + text_w + 16 * sx))
+            end
+        end
+    end
+
+    -- Skip the update when nothing changed (redundant observer triggers).
+    local changed = ov.data ~= a.text or ov.res_x ~= ow or ov.res_y ~= oh
+    ov.res_x, ov.res_y, ov.data = ow, oh, a.text
+    if changed then ov:update() end
 end
 
 -- Throttled entry point: fires immediately, then defers additional calls
@@ -2441,8 +3479,8 @@ edge_render = function()
     rect(a, boost_x, track_y, track_w, track_h, C.track, 0x00)
     rect(a, boost_x, boost_y, track_w, boost_h, C.amber, 0x00)
     rect(a, 67, boost_y - 2, 20, 4, C.hi, 0x00)
-    text(a, 29, rail_y + 17, "VOL", C.dim, 11, true, 5)
-    text(a, 77, rail_y + 17, "BST", C.dim, 11, true, 5)
+    text(a, 29, rail_y + 17, T("VOL"), C.dim, 11, true, 5)
+    text(a, 77, rail_y + 17, T("BST"), C.dim, 11, true, 5)
     text(a, 29, rail_y + rail_h - 15, string.format("%d", volume), C.hi, 12, true, 5)
     text(a, 77, rail_y + rail_h - 15, string.format("%d", boost), C.hi, 12, true, 5)
 
@@ -2475,7 +3513,7 @@ local function toggle_edge_enabled()
     local ok, err = settings.write("hover_volume.txt", enabled and "yes\n" or "no\n")
     if not ok then
         msg.error("Cannot save hover volume setting: " .. tostring(err))
-        osd("Could not save hover volume setting")
+        osd(T("Could not save hover volume setting"))
         return
     end
     edge_enabled = enabled
@@ -2648,6 +3686,19 @@ local function switch_section_and_refresh(new_section)
     render()
 end
 
+-- MENU OPTIONS button: open the menu options view, or go back to the section we came from.
+local function toggle_themes_section()
+    if not THEMES_IDX then return end
+    if section == THEMES_IDX then
+        local back = themes_return
+        if not back or back < 1 or back >= THEMES_IDX then back = 1 end
+        switch_section_and_refresh(back)
+    else
+        themes_return = section
+        switch_section_and_refresh(THEMES_IDX)
+    end
+end
+
 local function run_card(q)
     if not q or not q.run then return end
     q.run()
@@ -2690,9 +3741,13 @@ end
 
 local function sw(d)
     local n = #SECTIONS
+    -- The hidden Themes section is only reachable through its sidebar button.
+    while n > 0 and SECTIONS[n].hidden do n = n - 1 end
     if n == 0 then return end
     local s = section + d
-    if s < 1 then s = n elseif s > n then s = 1 end
+    if section > n then
+        s = d > 0 and 1 or n
+    elseif s < 1 then s = n elseif s > n then s = 1 end
     switch_section_and_refresh(s)
 end
 
@@ -2742,7 +3797,9 @@ local function horiz(d)
             boostset(audio.boost + d * 25)
         end
     else
-        switch_section_and_refresh(section + d)
+        local target = section + d
+        if THEMES_IDX and target >= THEMES_IDX then return end
+        switch_section_and_refresh(target)
     end
 end
 
@@ -2842,6 +3899,7 @@ local function mousedown()
     if hit.close and inside(hit.close, x, y) then hide(); return end
     if hit.quit and inside(hit.quit, x, y) then mp.command("quit"); return end
     if hit.clean and inside(hit.clean, x, y) then cleanall(); return end
+    if hit.themes and inside(hit.themes, x, y) then toggle_themes_section(); return end
     if hit.reload and inside(hit.reload, x, y) then audio_refresh(nil, true); return end
     if hit.mute and inside(hit.mute, x, y) then
         -- Optimistic flip; observers overwrite if the backend disagrees.
@@ -2854,6 +3912,10 @@ local function mousedown()
         audio.muted = not audio.muted
         render()
         mute()
+        return
+    end
+    if hit.fps_icon and inside(hit.fps_icon, x, y) then
+        mp.commandv("script-message", "cycle-fps")
         return
     end
     if hit.res_icon and inside(hit.res_icon, x, y) then
@@ -2872,7 +3934,7 @@ local function mousedown()
     end
 
     if hit.screenshot and inside(hit.screenshot, x, y) then
-        mp.command("screenshot")
+        mp.commandv("script-message", "msc-screenshot")
         hide()
         return
     end
@@ -2981,7 +4043,13 @@ function show()
     mp.set_property("user-data/menu_visible", "yes")
     mp.commandv("script-message-to", "nso_retro", "msc-menu-visible", "yes")
     cancel_hide_timer()
+    apply_theme(current_theme, false) -- re-evaluate date-forced themes
     if section > #SECTIONS then section = 1 end
+    -- Never reopen straight into the hidden Menu Options view.
+    if SECTIONS[section] and SECTIONS[section].hidden then
+        local back = themes_return
+        section = (back and SECTIONS[back] and not SECTIONS[back].hidden) and back or 1
+    end
     cursor = first()
     scroll = 0
 
@@ -3020,7 +4088,7 @@ mp.register_script_message("reload-language", function()
     set_language_and_reload(current_lang_code())
 end)
 
--- Startup defaults: ensure the audio cache and hitboxes exist.
+-- Prime the audio cache shortly after startup (if the menu is still closed).
 mp.add_timeout(1.0, function()
     if not visible then
         audio_refresh(1, true)
@@ -3030,6 +4098,14 @@ end)
 -- Watch for resolution changes to update the UI immediately.
 mp.observe_property("user-data/capture_resolution", "string", function(_, val)
     if not val then return end
+    if visible then request_render() end
+end)
+
+-- FPS mode / native-fps comparison changed (fps_switcher.lua): refresh the TV icon color.
+mp.observe_property("user-data/capture_fps", "string", function()
+    if visible then request_render() end
+end)
+mp.observe_property("user-data/capture_fps_rel", "string", function()
     if visible then request_render() end
 end)
 

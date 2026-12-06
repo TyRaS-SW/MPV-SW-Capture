@@ -90,6 +90,9 @@ res_err_mkdir=resolution_switcher: %s を作成できませんでした (CPUス�
 res_err_shader_write=resolution_switcher: %s に書き込めませんでした (CPUスケーリングを使用)
 res_log_saved=ログを保存しました:\n%s
 res_log_error=ログを書き込めませんでした:\n%s
+res_shot_ok=📷 スクリーンショットを保存しました (%s): %s
+res_shot_ok_nofile=📷 スクリーンショットを保存しました (%s)
+res_shot_error=スクリーンショットを撮影できませんでした: %s
 
 # ============================================================
 #  SAVE/UNSAVE RESOLUTION
@@ -125,6 +128,8 @@ toolslauncher_bezel_name=ベゼルマネージャー
 toolslauncher_video_name=ビデオマネージャー
 toolslauncher_ffplaystream_name=FFPlay ストリームヘルパー
 toolslauncher_streammenu_name=ストリームメニュー
+toolslauncher_cardcheck_name=キャプチャーカードの確認
+toolslauncher_capturerescue_name=キャプチャーカード・レスキュー
 toolslauncher_install_name=インストーラー
 toolslauncher_setup_name=セットアップ
 toolslauncher_opening=%s を開いています

@@ -1,0 +1,833 @@
+# EXTAPP_jp.dat - By TyRaS-SW - 外部アプリ用の日本語テキスト
+# key=value 形式、エントリを 1 行ずつ記述。
+# キーは翻訳しないでください。'=' の右側のみ翻訳します。
+# {0} や {1} などのプレースホルダーはそのまま残してください。
+# すべての外部アプリで共有する単一ファイルです。プログラムごとに '# ===== NN - <プログラム> =====' セクションを追加してください。
+# キーはファイル全体で一意である必要があります。プレフィックス規約:
+#   01_, 02_...
+#   shared_ 複数のプログラムで共有
+
+# ===== Shared (used by more than one program) =====
+
+shared_LanguageChanged=言語を変更しました
+
+# ===== 01 - CaptureRescue_WPF.ps1 =====
+
+# --- Status cards ---
+01_HelperScripts=補助スクリプト: {0}
+01_OtherFolderCount=別フォルダ: {0}
+01_StateClosed=未起動
+01_StateNotResponding=応答なし
+01_StateRunning=実行中
+01_CardFree=使用可能
+01_CardInUse=使用中
+01_CardInUseSub=表示中のプログラムが使用中
+01_CardLocked=ロック中
+01_CardLockedSub=使用しているプログラムが不明
+01_CardNotFound=未検出
+01_CardNotFoundSub=Windows が認識していません
+01_CardNoVideo=映像なし
+01_CardNoVideoSub=開けますが映像が届きません
+01_CardTestError=テストエラー
+01_CardCannotTest=テスト不可
+01_CardCannotTestSub=ffmpeg/ffplay がありません
+01_CardNotSet=未設定
+01_CardNotSetSub=video_device が空です
+01_CardNotChecked=未確認
+01_CardNotCheckedSub=「状態を確認」を押してください
+01_CardFreeSub=正常に開けます  {0}
+
+# --- Main window ---
+01_VideoDeviceNotSetShort=(MPV-SW-Capture.bat に未設定)
+01_AdminYes=管理者: はい
+01_AdminNo=管理者ではありません: USB リセット不可
+01_AppTitle=キャプチャカード レスキュー
+01_WindowTitle=MPV-SW-Capture: キャプチャカード レスキュー
+01_Subtitle=MPV-SW-Capture が開かない場合、PC を再起動せずにキャプチャカードを解放します。
+01_CaptureCardLabel=キャプチャカード
+01_BtnFix=今すぐ修復
+01_BtnCheck=状態を確認
+01_BtnCloseProgs=プログラムのみ終了
+01_BtnResetCard=カードのみリセット
+01_ToggleAllFolders=他のフォルダから起動した mpv / ffplay / ffmpeg も終了する
+01_ActivityTitle=アクティビティ
+01_CardTitle=キャプチャカード
+01_StatusReady=準備完了。
+
+# --- Check results ---
+01_ProcNotResponding={0} (PID {1}) は応答していません
+01_ProcRunning={0} (PID {1}) は実行中です
+01_ProcOtherFolder={0} (PID {1}) は別のフォルダから実行中のため、操作しません
+01_NoProgramsRunning=実行中の MPV-SW-Capture のプログラムはありません
+01_VideoDeviceNotSetBat=MPV-SW-Capture.bat に video_device が設定されていません
+01_CardNotUsb=カード「{0}」は USB デバイスではありません (バス: {1})。プログラムの終了と起動テストは使えますが、デバイスの再起動は USB 専用です。
+01_CardNotDetected=キャプチャカード「{0}」を Windows が検出できません (未接続、または Windows 上の名前が一致しません)
+01_CardDetected=キャプチャカードを検出しました (VID {0} / PID {1})
+01_UsbStatus=USB デバイスの状態: {0}
+01_ProbeFree=カードは正常に開けます
+01_ProbeBusy=カードを開けません: 何かが使用中です (Could not run graph)
+01_ProbeMissing=DirectShow にカードが表示されません
+01_ProbeNoFrames=カードは開けましたが、12 秒以内に映像が届きませんでした
+01_ProbeNoExe=ffmpeg.exe / ffplay.exe が見つからないため、カードをテストできません
+01_ProbeFailed=テストに失敗しました: {0}
+
+# --- Closing programs ---
+01_NoProgramsToClose=終了するプログラムはありません
+01_ClosingProc={0} (PID {1}) を終了しています...
+01_ProcsClosed={0} 個のプロセスを終了しました
+01_ProcStuck={0} (PID {1}) は終了しませんでした: ドライバー内で停止しています。デバイスを再起動すると解放されることが多いです (USB カードのみ)。
+
+# --- USB restart ---
+01_NonUsbCannotRestart=このカードは USB ではないため、ここから再起動できません。PC を再起動するか、デバイス マネージャーで無効にしてから有効にしてください。
+01_NeedAdmin=USB デバイスを再起動するには管理者権限が必要です。このツールを閉じて、管理者として実行してください。
+01_CardScanning=Windows がカードを認識していません。ハードウェア変更のスキャンを要求しています...
+01_CardStillNotDetected=カードがまだ検出されません。ケーブルと USB ポートを確認してください。
+01_CardBackShort=カードが戻りました
+01_RestartingUsb=USB デバイス {0} を再起動しています...
+01_UsbRestartRefused=Windows が USB デバイスの再起動を拒否しました
+01_UsbRestartedWaiting=USB デバイスを再起動しました。Windows が復帰するのを待っています...
+01_CardBackOk=カードが戻りました (状態: OK)
+01_CardNoOkInTime=カードが時間内に状態 OK になりませんでした
+
+# --- Check / Close / Reset actions ---
+01_StatusChecking=確認中...
+01_CardHeldByPrograms=カードは上記のプログラムが使用中です (MPV-SW-Capture の実行中は正常です)。フリーズしている場合は「今すぐ修復」を押してください。
+01_StatusTestingCard=カードが開けるかテストしています...
+01_AllFine=問題ありません。MPV-SW-Capture を起動できます。
+01_PressFixToFree=「今すぐ修復」を押してカードを解放してください。
+01_ProgramNotResponding=応答しないプログラムがあります。「今すぐ修復」を押してください。
+01_StatusCheckFinished=確認が完了しました。
+01_StatusClosingPrograms=プログラムを終了しています...
+01_CloseDone=完了しました。「状態を確認」を押してカードを確認してください。
+01_StatusProgramsClosed=プログラムを終了しました。
+01_SomeStuckUseFix=停止しているプログラムがあります。「今すぐ修復」を使ってください (USB デバイスを再起動します)。
+01_StatusSomeNotClosed=終了しなかったプログラムがあります。
+01_StatusRestartingCard=キャプチャカードを再起動しています...
+01_StatusCardRestarted=カードを再起動しました。
+01_StatusCardNotRestarted=カードを再起動できませんでした。
+
+# --- FIX NOW steps ---
+01_Step1Status=手順 1/4: プログラムを終了しています...
+01_Step1Log=手順 1/4: カードを使用している可能性のあるプログラムを終了します
+01_Step2Status=手順 2/4: カードをテストしています...
+01_Step2Log=手順 2/4: カードが開けるか確認します
+01_StatusNotConfigured=video_device が設定されていません。
+01_OtherAppsHolding=次のアプリがカードを使用している可能性があります: {0}。それらを閉じてから「今すぐ修復」をもう一度押すか、「カードのみリセット」で USB の再起動を強制してください。
+01_StatusOtherApp=別のアプリがカードを使用している可能性があります。
+01_Step3Status=手順 3/4: デバイスを再起動しています...
+01_Step3Log=手順 3/4: カードがまだロックされています。デバイスの再起動を試みます
+01_StuckGone=停止していたプログラムは消えました
+01_ProcStillThere={0} (PID {1}) がまだ残っています
+01_Step3NoRestart=手順 3/4: USB の再起動は不要です
+01_Step4Status=手順 4/4: 検証しています...
+01_Step4Log=手順 4/4: もう一度検証します
+01_Step4Already=手順 4/4: 手順 2 で検証済みです
+01_DoneFreeLog=完了: キャプチャカードは解放されました。MPV-SW-Capture を起動できます。
+01_DoneFreeStatus=完了: カードは解放されました。
+01_CardAnsweredUnverified=カードは応答しましたが、検証できませんでした。MPV-SW-Capture を起動してみてください。モードが拒否される場合は CardCheck を実行してください。
+01_StatusWarnings=警告付きで完了しました。
+01_FailNonUsb=カードはまだ利用できません。USB カードではないため、ここから再起動できません。PC を再起動するか、デバイス マネージャーで無効にしてから有効にしてください。
+01_FailUsb=カードはまだ利用できません。取り外して 5 秒待ち、別の USB 3 ポート (青) に接続してください。それでも失敗する場合は PC を再起動してください。
+01_StatusStillLocked=カードはまだロックされています。
+
+# --- Startup ---
+01_NotAdminStartup=管理者として実行されていません: プログラムの終了は可能ですが、USB デバイスの再起動はできません。完全な修復には管理者として実行してください。
+
+# --- Language ---
+01_LanguageWriteFailed=言語設定を保存できませんでした
+
+# ===== 02 - StreamMenu_MSC.ps1 =====
+
+# --- Header ---
+02_StreamMenuTitle=ストリームメニュー
+02_StreamMenuSubtitle=MPV-SW-Capture の外部コントロール
+
+# --- Sliders ---
+02_Volume=音量
+02_AudioBoost=オーディオブースト
+
+# --- Lock / OSD ---
+02_LockMenu=メニューをロック
+02_UnlockMenu=ロックを解除
+02_HideOSD=OSDメッセージを隠す
+02_ShowOSD=OSDメッセージを表示
+
+# --- Action buttons ---
+02_Screenshot=スクリーンショット
+02_Record=録画
+02_InfoStream=ストリーム情報
+02_CleanALL=すべてクリア
+02_ShowMenu=メニューを表示
+02_ReloadConfig=設定を再読み込み
+
+# --- Open / Close ---
+02_OpenMPV=MPV-SW-Capture を起動
+02_CloseMPV=MPV-SW-Capture を終了
+
+# --- Toggles ---
+02_AutoICC=自動 ICC
+02_AutoICCOn=自動 ICC: オン
+02_Fullscreen=全画面
+02_FullscreenOn=全画面: オン
+02_OnTop=常に手前
+02_OnTopOn=常に手前: オン
+02_FitFull=全体に合わせる
+02_FitFullOn=全体に合わせる: オン
+02_FillScreen=画面全体
+02_FillScreenOn=画面全体 ✓
+
+# --- Position + Shader + Shapes + Crops + Bezels ---
+02_WindowPosition=ウィンドウ位置
+02_Shader=シェーダー
+02_Shapes=形状
+02_Crops=クロップ
+02_Bezels=ベゼル
+02_Apply=適用
+
+# --- Folder shortcuts + Tools ---
+02_OpenRecordings=録画フォルダを開く
+02_OpenScreenshots=スクリーンショットフォルダを開く
+02_CreateShortcut=デスクトップにショートカットを作成
+02_OpenTools=ツールを開く
+
+# --- Status / log ---
+02_Connected=接続済み
+02_Connecting=接続中...
+02_Disconnected=切断されました (mpv を待機中)
+02_MPVClosed=MPV を閉じました
+02_NoShaderSelected=シェーダーが選択されていません
+02_NoShapeSelected=形状が選択されていません
+02_NoCropSelected=クロップが選択されていません
+02_NoBezelSelected=ベゼルが選択されていません
+02_AppliedShader=シェーダーを適用
+02_AppliedShape=形状を適用
+02_AppliedCrop=クロップを適用
+02_AppliedBezel=ベゼルを適用
+02_ConfigReloaded=設定を再読み込みしました
+02_CleanALLApplied=すべてクリアを適用
+02_ScreenshotSaved=スクリーンショットを保存
+02_RecordToggled=録画を切り替えました
+02_ASSMenuToggled=ASS メニューを切り替えました
+02_InfoToggled=ストリーム情報を切り替えました
+02_OpenedRecordings=録画フォルダを開きました
+02_OpenedScreenshots=スクリーンショットフォルダを開きました
+02_RecordingsNotFound=録画フォルダが見つかりません
+02_ScreenshotsNotFound=スクリーンショットフォルダが見つかりません
+02_OpenedTools=ツールフォルダを開きました
+02_ToolsNotFound=ツールフォルダが見つかりません
+02_ShortcutCreated=デスクトップにショートカットを作成しました
+02_ShortcutFailed=ショートカットを作成できませんでした
+02_ScriptNotFound=StreamMenu_MSC.ps1 が見つかりません
+02_LaunchedMPV=MPV-SW-Capture を起動しました
+02_LaunchedMPVExe=mpv.exe を起動しました
+02_MPVNotFound=mpv.exe が見つかりません
+
+# --- Window positions ---
+02_PosTopLeft=位置: 左上
+02_PosTopCenter=位置: 上中央
+02_PosTopRight=位置: 右上
+02_PosCenterLeft=位置: 左中央
+02_PosCenter=位置: 中央
+02_PosCenterRight=位置: 右中央
+02_PosBottomLeft=位置: 左下
+02_PosBottomCenter=位置: 下中央
+02_PosBottomRight=位置: 右下
+02_FocusMPV=MPVをフォーカス
+02_MPVFocused=MPVを最前面に表示しました
+02_MPVFocusFailed=MPVをフォーカスできませんでした
+
+# --- Recording ---
+02_RecordingHintClose=録画中です。もう一度録画ボタンを押して停止し、処理が終わるまで待ってから閉じてください。
+02_ProcessingHintClose=録画を処理中です。閉じる前にしばらくお待ちください。
+02_CannotCloseWhileRecording=閉じられません: 録画または処理が進行中です。
+
+# ===== 03 - CardCheck_MSCGUI.ps1 =====
+
+03_WindowTitle=キャプチャカードチェック
+03_Subtitle=キャプチャカードを分析し、MPV-SW-Capture の調整案を提示します。
+03_VideoDevice=キャプチャカード
+03_AudioDevice=オーディオデバイス
+03_Scan=デバイスをスキャン
+03_LiveTest=ライブキャプチャテストを実行 (カードを一時的に開きます)
+03_Seconds=秒/モード:
+03_TopTest=上位5解像度もライブテストする (遅くなります)
+03_Exhaustive=徹底: 全モードをライブテストする (非常に遅い)
+03_Analyze=カードを分析
+03_ViewReport=詳細レポートを表示
+03_ApplyChanges=チェックした変更を適用
+03_RestoreDefaults=デフォルトに戻す
+03_ApplyNote=変更を適用した後、MPV-SW-Capture を再起動してください。
+03_Status=ステータス
+03_TopRes=おすすめの解像度トップ
+03_ApplyRes=選択した解像度を適用
+03_Modes=サポートされているモード
+03_Suggestions=MPV-SW-Capture の推奨設定
+03_CardTitle=キャプチャカード
+03_ConnTitle=接続
+03_BwTitle=帯域幅
+03_ResultTitle=結果
+03_Ready=準備完了。
+03_Scanning=DirectShow デバイスをスキャン中...
+03_ScanDone=スキャン完了。カードを選んで「カードを分析」を押してください。
+03_NoDevices=デバイスが見つかりません。カードは接続されていますか？
+03_LastCheck=最終確認: 
+03_Never=なし
+03_NotAnalyzed=未分析
+03_Detected=検出済み・動作中
+03_NoModes=モードが報告されていません
+03_NoCard=カードなし
+03_Poor=不良
+03_Fair=普通
+03_Good=良好
+03_Excellent=優秀
+03_TestFailures=テスト失敗
+03_SomeInstability=やや不安定
+03_SomeSuggestions=提案あり
+03_AllGood=すべて良好
+03_Usb3Cap=USB 3 カードが USB 2 リンクで接続されています
+03_Usb2Link=USB 2.0 リンク (~35 MB/s)
+03_Capped=~35 MB/s に制限
+03_UsbSpeedUnknown=速度不明
+03_SuperSpeed=SuperSpeed リンク検出
+03_FullBw=帯域幅フル活用
+03_Compressed=圧縮
+03_ReadingModes=ビデオモードを読み取り中...
+03_ReadingAudio=オーディオ機能を読み取り中...
+03_UsbLink=USB リンク速度を検出中...
+03_SelectDev=先にビデオデバイスを選択してください。
+03_ConfirmTest=mpv/ffplay/ffmpeg が実行中です。MPV-SW-Capture がカードを使用している場合、ライブテストは失敗します。`r`n`r`n続行しますか？
+03_TestProgress=ライブテスト {0}/{1}: {2} {3}x{4} @ {5}fps...
+03_TestTop=ライブテスト {0}/{1} (トップ): {2} {3}x{4} @ {5}fps...
+03_TestAll=ライブテスト {0}/{1} (すべて): {2} {3}x{4} @ {5}fps...
+03_Applying=変更を適用中...
+03_ApplyDone=変更を適用しました。反映には MPV-SW-Capture の再起動が必要です。
+03_ApplyFailed=変更を適用できませんでした。
+03_NoChecks=変更が選択されていません。
+03_Restored=デフォルト設定に戻しました。
+03_ErrNoFfplay={0} に ffplay.exe が見つかりません
+03_Stats=1) デバイスをスキャン  2) カードを選択  3) カードを分析
+
+# --- Recommendations, report and misc (added for the WPF version) ---
+
+03_Best=最適
+03_VsBest=最適比
+03_TestedOk=テスト合格
+03_DropsInTest=テストでドロップ
+03_FailedInTest=テスト失敗
+03_FitsFmt={0} に収まる
+03_NearLimit=上限付近
+03_OverLimit=上限超過
+03_StatusNoModes=映像モードが報告されませんでした。MPV-SW-Capture またはカードを使用中のアプリを閉じて、もう一度分析してください。
+03_StatusTargetProfile=目標プロファイル: {0} @ {1}、フォーマット {2}。
+03_RecNoConfig=MPV-SW-Capture の設定が見つかりません。比較対象がありませんが、上記の値は有効です。
+03_RecDeviceMismatch=設定では「{0}」を使用していますが、分析したのは「{1}」です。デバイスを変えずに設定だけを変更すると、2 枚のカードの設定が混ざります。
+03_ActDevice=デバイス = {0}
+03_RecSizeNotListed=設定は video_size={0} を強制していますが、カードはそれを一覧に出していません。推奨: {1}。
+03_ActResolution=解像度 = {0}
+03_RecSizeBetter=カードは {0} (現在) をサポートしていますが、最適なプロファイルは {1} です。
+03_RecSizeOk=video_size={0} に対応しています。
+03_RecFpsAutoPref=キャプチャは AUTO (ドライバー任せ) です。FPS の希望は {0} です。ドライバーが別のレートを選ばないよう明示的に設定してください (このカードの最大: {1})。
+03_RecFpsAutoSweet=キャプチャは AUTO (ドライバー任せ) です。{0} Hz のディスプレイでのライブプレビューには {1} fps が最適です (カードは {2} 対応)。
+03_RecFpsAutoFull=キャプチャは AUTO (ドライバー任せ) です。{0} Hz のディスプレイは、このモードでカードの全 {1} fps を表示できます。
+03_RecFpsAutoOnly=キャプチャは AUTO (ドライバー任せ) です。{0} fps 未満に感じて {0} fps にしたい場合のみ変更してください。
+03_ActFps=FPS = {0}
+03_RecFpsNotOffered=capture_fps={0} は {1}x{2} では提供されていません (最大 {3})。推奨: {4}。
+03_RecFpsMatchesPref=capture_fps={0} は FPS の希望と一致しています。
+03_RecFpsDiffersPref=capture_fps={0} は FPS の希望と異なります。推奨: {1} fps。
+03_RecFpsExceedsDisplay=capture_fps={0} は {1} Hz のディスプレイを超えています。ライブプレビューがカクつきます (2:1 のフレーム間引き)。滑らかなプレビューには {2} fps を使うか、後で編集するために録画する場合のみ {0} を維持してください。
+03_ActFpsPreview=FPS = {0} (プレビュー)
+03_RecFpsCanGoHigher=capture_fps={0} は動作しますが、最大 {1} fps ({2}) まで上げられます。
+03_RecFpsMatchesTarget=capture_fps={0} はここでの推奨ターゲットと一致しています。
+03_RecFormatAuto=ビデオフォーマットは AUTO (ドライバー既定) です。USB3 カードによっては既定が MJPEG になる場合があります。その場合はフォーマットを固定してください。
+03_ActFormat=フォーマット = {0}
+03_RecFormatNotOffered=固定フォーマット「{0}」は {1}x{2} では提供されていません。推奨: {3}。
+03_RecFormatBetter=固定フォーマットは「{0}」ですが、このカードの最適は「{1}」です。
+03_RecFormatBest=固定フォーマット「{0}」が最適です。
+03_RecBufferSmall=バッファが小さすぎます。ドロップの原因になる可能性があります。{0}M に設定してください。
+03_ActBuffer=バッファ = {0}M
+03_RecBufferOptional=rtbufsize={0}M は約 {1} フレーム分です。{2}M (約 5 フレーム) の方が余裕があります。任意です。
+03_RecBufferFine=rtbufsize={0}M は約 {1} フレーム分: 問題ありません。
+03_RecBwUsb2=ターゲットには約 {0} MB/s が必要ですが、カードは USB 2.0 接続です (持続約 35 MB/s)。短い直結ケーブルで USB 3.x ポート (青 / SS) に接続するか、圧縮 (MJPEG) モードを選んでください。
+03_RecBwBeyondUsb3=ターゲットには非圧縮で約 {0} MB/s が必要です。実際には USB 3.0 の限界を超えます。USB 3.1 Gen2 か、より低いモードが必要です。
+03_RecBwNeedsUsb3=ターゲットには約 {0} MB/s が必要です。カードは USB 3.x ポートに接続する必要があります (USB 2.0 の持続は約 35 MB/s)。
+03_RecTargetDropped=ターゲットモードでフレームがドロップしました。rtbufsize={0}M を試し、バックグラウンドのアプリを閉じ、USB 3.x ポートに直接接続してください。
+03_RecAudioCrackle=音声にも雑音が出る場合: MSC_AUDIO_PERIOD=default と MSC_AUDIO_BUFFER_MS=40 を設定してください。
+03_ActAudioPeriod=オーディオ周期 = default
+03_RecVoGpuNext=gpu-next は低遅延キャプチャに推奨されるレンダラーです。
+03_ActVo=ビデオ出力 = gpu-next
+03_RecGpuApi=d3d11 は Windows ネイティブで最も遅延の小さい経路です。
+03_ActGpuApi=GPU API = d3d11
+03_RecHwdecNo=非圧縮ビデオはデコード不要です。「no」で最も低遅延になります。
+03_ActHwdecNo=ハードウェアデコード = no
+03_RecHwdecAuto=MJPEG でフレームがドロップしました。GPU でのデコードを試してください (わずかに遅延が増えます)。
+03_ActHwdecAuto=ハードウェアデコード = auto-safe
+03_RecDemuxer=最も低い遅延のため、デマルチプレクサースレッドを無効にします。
+03_ActDemuxer=デマルチプレクサースレッド = no
+03_RecSwapchain=Swapchain depth=1 で最も低い遅延になります。
+03_ActSwapchain=Swapchain depth = 1
+03_RecThreads=単一ストリームでは、デコードスレッド 1 本が最も低遅延です。
+03_ActThreads=デコードスレッド = 1
+03_RecScaleDiscrete=専用グラフィックスカードを検出しました ({0}): GPU スケーリングが適しており、拡大時の CPU 負荷を減らせます。
+03_RecScaleIntegModern=最近の内蔵グラフィックスを検出しました ({0}): GPU スケーリングを問題なく処理でき、拡大時の CPU 負荷を減らせます。
+03_RecScaleInteg=古い、または未認識の内蔵グラフィックスです ({0}): CPU スケーリングの方が安全です。
+03_RecScaleNoGpu=使用可能なグラフィックスアダプターが見つかりません ({0}): CPU スケーリングが必要です。
+03_RecScaleVo=レンダラーは「{0}」でシェーダーを実行できません: CPU スケーリングが必要です。
+03_RecScaleOk=スケーリングモードは既に {0} で、この PC に適しています。
+03_RecScaleNote=次回 MPV を起動したときに反映されます。
+03_ActScaleGpu=スケーリングモード = GPU
+03_ActScaleCpu=スケーリングモード = CPU
+03_RepCapabilities=対応機能 (DirectShow モード)
+03_RepNoModes=モードが報告されていません。
+03_RepRangeNote=(* = ドライバーが解像度の範囲を公開しています。範囲内の標準サイズを一覧表示します)
+03_RepLimits=上限
+03_RepMaxRes=最大解像度   : {0}x{1} ({2}、最大 {3} fps)
+03_RepMaxFps=最大 FPS (全体): {0} fps ({1} @ {2}x{3})
+03_RepBitDepth=ビット深度 / HDR : {0}
+03_RepTenBitYes=10 ビットまたは HDR タグ付きフォーマットを検出しました (例: P010)。HDR キャプチャ経路が使える可能性があります。HDR 対応プレーヤーで確認してください。
+03_RepTenBitNo=10 ビットのフォーマットは報告されていません - SDR のみ
+03_RepVrr=VRR            : {0}
+03_RepVrrNote=DirectShow では検出できません。ソース側で VRR を無効にし、固定の fps を使用してください。
+03_RepChroma=クロマ / 形式   : {0}
+03_RepRange=レンジ / 行列   : {0}
+03_RepNotReported=未報告
+03_RepLiveTest=ライブテスト
+03_RepNotRun=未実行。
+03_RepMethod=方法: {0}
+03_RepCurrentSettings=現在の MPV-SW-CAPTURE 設定
+03_RepConfigNotFound=設定が見つかりません。
+03_RepRecommendations=このカードへの推奨事項
+03_RepAudioCaps=オーディオデバイスの対応機能
+03_RepNotReportedDot=未報告。
+03_AgoNow=たった今
+03_AgoMin={0} 分前
+03_AgoHour={0} 時間前
+03_AgoDays={0} 日前
+03_FpsAuto=AUTO
+03_ColRes=解像度
+03_ColFormat=フォーマット
+03_ColRatio=比率
+03_ColComment=コメント
+03_SuperSpeedPlus=SuperSpeed+ リンクを検出
+03_ScanningShort=スキャン中...
+03_NoDevicesShort=デバイスなし
+03_DevCounts=ビデオ {0}、オーディオ {1}
+03_StatusNoModesInUse=モードが報告されませんでした。カードが使用中か、名前が間違っている可能性があります。
+03_DisplayCapped=(ディスプレイ {0} Hz、{1} fps から制限)
+03_AnalysisDone=分析が完了しました。レポートを保存しました: {0}
+03_AnalysisDoneNoSave=分析が完了しましたが、レポートを保存できませんでした。
+03_ErrorFmt=エラー: {0}
+03_ConfigNotFound=設定が見つかりません。
+03_ApplyConfirmHead=これらの設定を MPV-SW-Capture に適用します:
+03_Continue=続行しますか?
+03_AppliedWarnings=警告付きで適用しました。次のパターンが見つかりません: {0}
+03_ApplyResConfirm={0} @ {1} fps ({2}) を MPV-SW-Capture に適用しますか?
+03_AppliedRes={0} @ {1} fps を適用しました。MPV-SW-Capture を再起動してください。
+03_ErrApplyRes=解像度の適用エラー: {0}
+03_RestoreConfirm=すべてのビデオオプションを初期値に戻しますか? オーディオ設定は変更されません。
+03_LoadedPrevious=前回のレポートを読み込みました: {0}
+03_ColResolution=解像度
+03_ColRaw=RAW
+03_ColRawBw=RAW MB/s
+03_ColMjpegEst=MJPEG 推定
+03_LanguageWriteFailed=言語設定を保存できませんでした
+
+# --- Analysis status messages ---
+03_ChkNoModes=キャプチャカードがビデオモードを報告しませんでした (他のアプリで使用中の可能性があります)
+03_ChkConnected=キャプチャカードは接続されており、{0} 個のビデオモードを報告しています
+03_ChkLinkNegotiated=接続: {0} リンクがネゴシエートされました (フル帯域幅が利用可能)
+03_ChkUsb3Full=接続: USB 3.x (フル帯域幅が利用可能)
+03_ChkUsb3Downgraded=接続: カードは USB 3.x に対応していますが、リンクは {0} でネゴシエートされました。USB 3.x ポート (青/SS) と良質なケーブルを使用してください。
+03_ChkLinkCapped=接続: {0} リンク (帯域幅は約 35 MB/s に制限)
+03_ChkUsb2Likely=接続: おそらく USB 2.0 (帯域幅は約 35 MB/s に制限)
+03_ChkUsbUnknown=接続: USB 速度を判定できませんでした
+03_ChkBestMode=最適モード: {0} @ {1} fps ({2}, {3})
+03_ChkDisplayLimits=このモードではカードは {0} fps に対応していますが、ディスプレイは {1} Hz です。ジャダーのないプレビューには {2} fps を推奨します。
+03_ChkFpsPref=FPS 設定: {0} fps - 最適モードと提案はこの設定に従います
+03_ChkFpsAboveDisplay={0} fps はディスプレイの {1} Hz を超えています: ライブプレビューでジャダーが発生します (録画には問題ありません)
+03_ChkBelowPref=このカードは {1} で最大 {0} fps にしか達せず、設定した {2} fps を下回っています
+03_ChkTestFailed={0} 個のモードがライブテストで開けませんでした
+03_ChkTestUnstable={0} 個のモードでフレームドロップまたは不安定さが見られました
+03_ChkTestClean=ライブテスト: テストしたすべてのモードが問題なく動作しました
+03_ChkRawMjpegSame=1080p では非圧縮 (yuyv422) と圧縮 (mjpeg) の両方が同じ fps に達します
+03_ChkTradeoff1080=1080p のトレードオフ: 非圧縮 {0} fps 対 圧縮 {1} fps
+03_ChkHdrAvailable=DirectShow 経由で HDR / 10 ビット形式が利用可能です (例: P010)。HDR キャプチャが使える可能性があります - ソース側で HDR を有効にし、HDR 対応プレーヤーでテストしてください。
+03_ChkNoTenBit=10 ビット形式はドライバーから報告されていません - ソース側で SDR に設定してください
+03_ChkAudio48k=オーディオデバイスは 48000 Hz に対応しています (WASAPI に最適)
+03_ChkScaleAdvice=推奨スケーリング: {0} ({1})
+03_ChkAudioNo48k=オーディオデバイスに 48000 Hz がありません (Windows がリサンプリングします)
+
+# --- Report and extra messages ---
+03_RepTitle=MPV-SW-Capture - キャプチャカードレポート
+03_RepLblDate=日付
+03_RepLblVideoDev=ビデオデバイス
+03_RepLblAudioDev=オーディオデバイス
+03_RepLblDisplay=ディスプレイ
+03_RepLblUsbId=USB ID
+03_RepLblUsbLink=USB リンク
+03_RepLblUsbProbe=USB 検出
+03_RepLblFpsPref=FPS 設定
+03_RepLblTools=ツール
+03_RepLblTargetFps=目標 FPS
+03_RepDisplayHz={0} Hz (プライマリディスプレイ)
+03_RepNotDetected=未検出
+03_RepNotDetectedEst=未検出 (ビデオモードから推定)
+03_RepUsb3CheckPort=(カードは USB 3 に対応 - ポート/ケーブルを確認してください)
+03_RepToolsOk=ffplay.exe OK | ffmpeg.exe 検出
+03_RepToolsNoFfmpeg=ffplay.exe OK | ffmpeg.exe 未検出 (ライブテストに制限あり)
+03_RepTargetFps={0} fps を推奨 (カード最大 {1} fps、{2} により制限)
+03_RepLimByPref=FPS 設定
+03_RepLimByDisplay=ディスプレイ
+03_RepColType=種別
+03_RepColFps=FPS
+03_RepColColor=色
+03_RepRawLbl=非圧縮
+03_RepCompLbl=圧縮
+03_RepModeFps={0} {1} fps ({2})
+03_RepModeNone={0} -
+03_RepTestRow=[{0}] {1,-9} {2,-10} 要求 {3,-6} 実測 {4,-10} ドロップ {5,-4} バッファドロップ {6}
+03_RepEmptyAuto=(空 = AUTO)
+03_RepNotForced=(強制なし)
+03_RepAudioRow=ch {0}-{1}  ビット {2}-{3}  レート {4}-{5} Hz
+03_RepRawOutput=ffplay -list_options の生出力
+03_RecWhyDisplay=ディスプレイにより制限; カードは {0} に対応
+03_RecWhyCardMax=カードの最大値
+03_UsbConfirmedLive=SuperSpeed (USB 3.x) - ライブテストで確認済み
+03_UsbProbeOverride=[上書き: USB 2 の帯域幅を超えるライブテストが正常に完了]
+
+# ===== 04 - Video_MSCGUI.ps1 =====
+
+# --- Main window ---
+04_WindowTitle=MPV-SW-Capture: ビデオオプション管理
+04_AppTitle=ビデオオプション
+04_Subtitle=MPV-SW-Capture に保存されているビデオオプションを編集します。
+04_StatusReady=準備完了。
+04_ActivityTitle=アクティビティ
+04_LanguageWriteFailed=言語設定を保存できませんでした
+
+# --- Paths ---
+04_PathsNote=GUI プログラムは /tools に置かれます。このプログラムが編集するファイルは /data/MPV-SW-Capture.bat です。カスタム JSON は /tools に保存されます。
+04_PathRoot=ルートフォルダ
+04_PathTools=tools フォルダ
+04_PathBat=BAT ファイル
+04_PathJson=カスタム JSON
+
+# --- Settings ---
+04_SettingsTitle=MPV 起動設定
+04_DefaultLegend=オレンジ色の値が既定値です
+04_Auto=自動
+04_Rtbuf=ビデオバッファサイズ
+04_RtbufHelp=再生前に mpv が使用するビデオバッファのサイズを設定します。小さいほど遅延が減り、大きいほど安定します。既定値: 24M。
+04_VideoSize=ビデオ解像度
+04_VideoSizeHelp=既定の解像度を強制します。"1080p" が最も安定しています。1080p で遅延する場合は "720p" を使ってください。
+04_Fps=FPS
+04_FpsHelp=FPS を強制します。"自動" (既定) はキャプチャカードに任せます。"60"、"120"、"30" はその値を強制するため、カードが対応している場合のみ使用してください。
+04_Threads=ビデオデコードスレッド数
+04_ThreadsHelp=低遅延には "1" が最適です。"0" は自動設定で、バッファリングが増える場合があります。
+04_WindowScale=ウィンドウスケール
+04_WindowScaleHelp=mpv ウィンドウの初期サイズを調整します。値が大きいほどウィンドウも大きくなります。
+04_Hwdec=ハードウェアデコード
+04_HwdecHelp=既定は "no" です。"auto-safe" は CPU 使用率を下げます。"auto" と "yes" は積極的な設定です。
+04_Vo=ビデオ出力
+04_VoHelp="gpu-next" が最新で最適です。"gpu" は古い PC 向けです。
+04_DemuxerThread=デマルチプレクサスレッド
+04_DemuxerHelp=遅延を減らすため "no" を推奨します。
+04_GpuApi=GPU API
+04_GpuApiHelp="d3d11" は Windows ネイティブ (HDR に最適)。"vulkan" は代替、"opengl" は旧式です。
+04_ScaleMode=スケーリングモード
+04_ScaleModeHelp="GPU" はグラフィックスのシェーダーで拡大します (CPU 負荷が低い)。"CPU" は libavfilter の scale フィルターを使います。解像度を拡大するときのみ使用されます。次回 MPV 起動時に反映されます。
+04_SwapchainDepth=スワップチェーン深度
+04_SwapchainDepthHelp="1" = 最小遅延 (推奨)。"2" または "3" = 低速な GPU で安定 (遅延が増えます)。
+04_InputFormat=入力ビデオ形式
+04_InputFormatHelp="auto": 既定。"mjpeg": 圧縮形式。"yuyv422": RAW 品質。一部の形式は非対応の場合があります。
+
+# --- Buttons ---
+04_BtnSave=FILES に保存
+04_BtnReload=保存済みオプションから再読み込み
+04_BtnRestoreDefaults=既定のオプションに戻す
+04_BtnSaveCustom=カスタムオプションを保存
+04_BtnImportCustom=カスタムオプションを読み込む
+04_BtnYes=はい
+04_BtnNo=いいえ
+
+# --- Messages / log ---
+04_MsgBatMissing=/data に MPV-SW-Capture.bat が見つかりません。
+04_MsgLineMissing=BAT ファイル内に mpv の起動行が見つかりません。
+04_MsgSaved=FILES を更新しました。
+04_MsgReload=FILES から値を再読み込みしました。
+04_MsgDefaultsApplied=既定のオプションに戻し、FILES に書き込みました。
+04_MsgJsonSaved=カスタムオプションの JSON を保存しました: {0}
+04_MsgJsonImported=カスタムオプションを読み込み、FILES に書き込みました。
+04_MsgJsonMissing=JSON ファイルが見つかりません。
+04_MsgJsonInvalid=JSON ファイルが無効、または不完全です。
+04_MsgImportConfirm=JSON ファイルを読み込んで現在のオプションを置き換えますか？
+04_MsgDefaultsConfirm=ビデオオプションを既定値に戻しますか？
+04_MsgConfirmTitle=確認
+04_JsonFilter=JSON ファイル (*.json)|*.json
+04_ValueNotInList=FILES に '{0}' の一覧にない値があります: {1}。保存時に維持されるよう追加しました。
+
+# --- Bezel Manager (05_) ---
+05_Title=MPV-SW-Capture - ベゼルマネージャー
+05_List=保存されたベゼル
+05_ListHint=マウス/キーボードと下のボタンを使用して複数のベゼルを管理します。
+05_Editor=ベゼルエディタ
+05_Name=表示名
+05_Png=PNGファイル
+05_Browse=PNGを参照...
+05_Copy=PNGをルートのベゼルフォルダにコピー
+05_EnableBezel=ベゼルを有効にする
+05_Group=グループ
+05_Preset=プリセット座標
+05_X=X
+05_Y=Y
+05_W=幅
+05_H=高さ
+05_Add=新規追加
+05_Update=選択項目を更新
+05_Delete=選択項目を削除
+05_Clear=フォームをクリア
+05_RestoreBase=menuのベゼルを削除
+05_Apply=menu.confに適用
+05_Reload=リストを再読み込み
+05_Import=他のuser-bezels.jsonをインポート
+05_EnableSelected=選択項目を有効化
+05_DisableSelected=選択項目を無効化
+05_CheckPngs=PNGをチェック
+05_DeleteSelected=選択項目を削除
+05_PresetGroup=グループプリセット
+05_PresetCustom=カスタム / 手動
+05_StatusReady=準備完了。
+05_NoName=(名前なし)
+05_NoPng=(PNGなし)
+05_RestoreTitle=MPV-SW-Capture - ベゼルマネージャー
+05_LanguageWriteFailed=言語ファイルを保存できませんでした。
+05_AppTitle=ベゼルマネージャー
+05_HeaderSub=MPV-SW-Captureのメニュー用カスタムベゼルを追加・管理します。
+05_StateEnabled=有効
+05_StateDisabled=無効
+
+# --- Messages (05_) ---
+05_MsgName=ベゼル名を入力してください。
+05_MsgNums=X, Y, 幅, 高さは有効な整数である必要があります。
+05_MsgMenu=ルートフォルダにmenu.confが見つかりません。
+05_MsgSelect=最初にリストからベゼルを選択してください。
+05_MsgSelectEnable=有効にするベゼルを選択する必要があります。
+05_MsgSelectDisable=無効にするベゼルを選択する必要があります。
+05_MsgSelectDelete=ベゼルを削除するには、リストから選択してください。
+05_MsgConfirmDelete=選択したベゼルを削除しますか？
+05_MsgConfirmDeleteMulti=選択したベゼルを削除してもよろしいですか？
+05_MsgConfirmTitle=確認
+05_MsgConfirmDeleteTitle=削除の確認
+05_MsgDeleted=ベゼルが削除されました。
+05_MsgDeletedMulti=選択したベゼルが削除されました。
+05_MsgLoad=データが再読み込みされました。
+05_MsgImportInvalid=無効なuser-bezels.json：bezels配列がありません。
+05_MsgImportDisabled=インポートされたベゼルはデフォルトで無効になっています。
+05_MsgPngCheckOk=PNGチェックが完了しました。すべてのPNGが見つかりました。
+05_MsgPngMissing=警告：PNGファイルが見つかりません：
+05_MsgRestoreBaseDone=すべてのBIDベゼルとPERSONALメニューエントリがmenu.confから削除されました。
+05_MsgApplied=menu.confが正常に更新されました。
+05_MsgNoBezels=保存されたベゼルはありません。存在する場合、PERSONALブロックは削除されました。
+05_MsgCopied=PNGがコピーされました：
+05_MsgAdded=ベゼルが追加されました。
+05_MsgUpdated=ベゼルが更新されました。
+05_MsgEnabledMulti=選択したベゼルが有効になりました。
+05_MsgDisabledMulti=選択したベゼルが無効になりました。
+05_MsgSectionBezelsMissing=BEZELSセクションが見つかりませんでした。
+05_MsgClearLineMissing=Clear Bezels / Borrar Marcosの行が見つかりませんでした。
+05_OpenFilter=PNGファイル (*.png)|*.png
+05_JsonFilter=JSONファイル (*.json)|*.json
+05_MsgNameInvalid=名前に引用符、タブ、改行は使用できません。
+05_MsgDataCorrupt=ベゼルリスト（user-bezels.json）を読み込めませんでした。`r`n`r`nバックアップを保存しました:`r`n{0}`r`n`r`n理由: {1}`r`n`r`n新しい空のリストを使用します。
+
+# --- Groups (05_) ---
+05_GroupPERSONAL=カスタム / 手動 (個人)
+05_GroupNES=NES (ファミコン)
+05_GroupSNES=SNES / GEN (メガドライブ)
+05_GroupGB=GB / GBC
+05_GroupGBA=GBA
+05_GroupN64=N64 / GC
+
+# --- FFPlay Stream Helper (06_) ---
+06_Title=MPV-SW-Capture - FFPlay Stream Helper
+06_AppTitle=FFPlay Stream Helper
+06_HeaderSub=OBS 配信セットアップ  -  MPV-SW-Capture のワンクリック連携
+06_HeaderNote=このツールは win-capture-audio をダウンロードし、OBS を自動的に設定します。
+06_LangLabel=GUI 言語:
+06_S1Title=[OBS] インストール
+06_S1Desc=OBS のフォルダーを選択するか、最新のインストーラーをダウンロードします。
+06_S1Status=状態:
+06_S1StatusFound=見つかりました
+06_S1StatusNotFound=見つかりません
+06_S1BrowseBtn=OBS フォルダーを参照
+06_S1DownloadBtn=OBS インストーラーをダウンロード
+06_S1DownloadPortableBtn=ポータブル版 OBS をダウンロード
+06_S1ArchLabel=ポータブル版のアーキテクチャ:
+06_S1OpenBtn=OBS を開く
+06_S1PathLabel=OBS のパス:
+06_S1ModeLabel=モード:
+06_S1ModeChoice=OBS のモードを選択:
+06_S1ModeInstalled=インストール版
+06_S1ModePortable=ポータブル版
+06_S2Title=[OBS] win-capture-audio プラグイン
+06_S2Desc=OBS 用プラグイン (bozbez/win-capture-audio) をダウンロードしてインストールします。
+06_S2Status=状態:
+06_S2DetectBtn=プラグインを確認
+06_S2InstallBtn=プラグインをインストール
+06_S2UninstallBtn=プラグインをアンインストール
+06_S2ManualBtn=手動ダウンロード
+06_S2OSDTitle=[MPV-SW-Capture] 自動起動時に OSD メッセージを非表示 (ストリーマーモード)
+06_S2OSDDesc=このモードでは、オプション操作時にウィンドウに表示されるメッセージをすべて非表示にします。
+06_S2OSDStatus=状態:
+06_S2OSDEnabled=有効
+06_S2OSDDisabled=無効
+06_S2OSDCheckBtn=状態を確認
+06_S2OSDActivateBtn=オプションを有効化
+06_S2OSDDeactivateBtn=オプションを無効化
+06_S2OSDLogCheck=[OSD] 状態を確認しています...
+06_S2OSDLogEnabled=[OSD] ストリーマーモードは有効です (osd-duration=0)。
+06_S2OSDLogDisabled=[OSD] ストリーマーモードは無効です (osd-duration=1000)。
+06_S2OSDLogActivated=[OSD] ストリーマーモードを有効にしました。
+06_S2OSDLogDeactivated=[OSD] ストリーマーモードを無効にしました。
+06_S2OSDLogError=[OSD] エラー: {0}
+06_S2AudioNoticeFfplay=FFPLAY: このツールは ffplay.exe を OBS と互換にするためだけのものです。WASAPI には不要です。
+06_S2AudioNoticeWasapi=WASAPI: このツールは不要です。OBS は音声をネイティブにキャプチャします。
+06_S2AudioSwitchBtn=FFPLAY モードに切り替え
+06_S2AudioSwitchConfirm=音声モードを FFPLAY に変更しますか?`n`n変更を反映するには MPV-SW-Capture を再起動する必要があります。
+06_S2AudioSwitchDone=音声モードを FFPLAY に切り替えました。反映するには MPV-SW-Capture を再起動してください。
+06_S2AudioSwitchErr=音声モードを切り替えられませんでした: {0}
+06_S3Title=[OBS] シーン設定
+06_S3Desc=任意: シーンコレクションをインストールするか、既存のシーンにソースを自動で追加します。
+06_S3Note=注意: すでに設定済みの場合は、何かを行う前にバックアップを作成することをおすすめします。
+06_S3Note2=必要に応じて、OBS で手動でシーンを追加することもできます。
+06_S3Status=状態:
+06_S3SceneLbl=対象のシーンコレクション:
+06_S3BtnNew=新しいシーンコレクションをインストール
+06_S3BtnAdd=選択したコレクションにソースを追加
+06_S3BtnBackup=現在の OBS シーン設定をバックアップ
+06_S3BtnRestore=OBS 設定を復元
+06_ActionsTitle=アクション
+06_StatusReady=準備完了。
+06_StatusDone=完了!
+06_StatusChecking=確認中...
+06_StatusDownload=ダウンロード中...
+06_LogReady=FFPlay Stream Helper の準備ができました。
+06_LogDetecting=[OBS] インストールを検出しています...
+06_LogFound=[OBS] 見つかりました: {0}
+06_LogFoundPortable=[OBS] ポータブル版が見つかりました: {0}
+06_LogNotFound=[OBS] 標準的な場所には見つかりませんでした。
+06_LogDL=[OBS] インストーラーをダウンロードしています...
+06_LogDLOK=[OBS] ダウンロード完了: {0}
+06_LogDLCancel=[OBS] ダウンロードをキャンセルしました。
+06_LogPluginChk=[プラグイン] win-capture-audio を確認しています...
+06_LogPluginFound=[プラグイン] すでにインストールされています。
+06_LogPluginNotFound=[プラグイン] インストールされていません。
+06_LogPluginDL=[プラグイン] 最新リリースをダウンロードしています...
+06_LogPluginExtract=[プラグイン] OBS のルートに展開しています...
+06_LogPluginOK=[プラグイン] インストールしました。
+06_LogPluginErr=[プラグイン] エラー: {0}
+06_LogPluginUninstalled=[プラグイン] アンインストールしました。
+06_LogPluginUninstallErr=[プラグイン] アンインストールエラー: {0}
+06_LogSceneStart=[シーン] OBS のシーンを設定しています...
+06_LogSceneOpen=[シーン] OBS が実行中です。続行するには閉じてください。
+06_LogSceneBackup=[シーン] バックアップを作成しました: {0}
+06_LogSceneAdd=[シーン] シーンコレクション '{0}' にソースを追加しました。
+06_LogSceneErr=[シーン] エラー: {0}
+06_LogBackupStart=[バックアップ] OBS 設定のバックアップを作成しています...
+06_LogBackupOK=[バックアップ] バックアップを作成しました: {0}
+06_LogBackupErr=[バックアップ] エラー: {0}
+06_LogRestoreStart=[復元] 次の場所から OBS 設定を復元しています: {0}
+06_LogRestoreOK=[復元] 復元が完了しました。
+06_LogRestoreErr=[復元] エラー: {0}
+06_LogSceneNoCollections=[シーン] シーンコレクションが見つかりません。
+06_LogSceneLoaded=[シーン] {0} 個のシーンコレクションを読み込みました。
+06_LogSceneInstalled=[シーン] シーンコレクションのインストールに成功しました。
+06_LogSceneNoAutoSelect=[シーン] シーンファイルは作成されましたが、OBS が自動的に選択しない可能性があります（global.ini は更新されませんでした）。
+06_LogAudioModeFfplay=[音声] 現在の音声モード: FFPLAY (互換)。
+06_LogAudioModeWasapi=[音声] 現在の音声モード: WASAPI (このツールとは互換性なし)。
+06_ConfirmCloseOBS=OBS Studio が実行中です。`n`n設定ファイルを更新する必要があるため、続行する前に OBS を閉じてください。
+06_ConfirmTitle=FFPlay Stream Helper
+06_ConfirmUninstallPlugin=win-capture-audio プラグインをアンインストールしますか?`n`nOBS からすべてのプラグインファイルが削除されます。
+06_ConfirmRestore=選択したバックアップから OBS 設定を復元しますか?`n`n現在のすべてのシーンコレクションと設定が上書きされます。`n`n復元の前にバックアップを作成することをおすすめします。
+06_MsgAdminRequired=OBS は保護されたフォルダーにインストールされています。{0}{0}プラグインをインストールするには、このプログラムを管理者として実行する必要があります。{0}{0}閉じてから、管理者権限で再起動してください。
+06_MsgAdminTitle=管理者権限が必要です
+
+# --- Log: OBS init/mode (ACTIONS) ---
+06_LogOBSNoPath=[OBS] OBSのパスが見つかりません。「OBSフォルダを参照」でOBSのインストール先を選択してください。
+06_LogOBSLoadedPath=[OBS] 保存されたパスを読み込みました: {0}
+06_LogOBSNoInstalledPath=[OBS] インストール版の保存パスがありません。
+06_LogOBSNoPortablePath=[OBS] ポータブル版の保存パスがありません。
+
+# --- Log: OBS actions ---
+06_LogOBSManualSelection=[OBS] 手動選択: {0}
+06_LogOBSInvalidFolder=[OBS] 無効なフォルダです。「bin\64bit\obs64.exe」が見つかりません。
+06_LogOBSOpened=[OBS] 作業ディレクトリでOBSを起動しました: {0}
+06_LogOBSCouldNotOpen=[OBS] OBSを起動できませんでした: {0}
+06_LogOBSExeNotFound=[OBS] OBSの実行ファイルが見つかりませんでした。
+06_LogOBSCouldNotFetchRelease=OBSの最新リリースを取得できませんでした。
+06_LogOBSNoInstallerAsset=インストーラーが見つかりません。
+
+# --- Log: Portable OBS ---
+06_LogOBSArchSelected=[OBS] 選択されたアーキテクチャ: {0}
+06_LogOBSInstallingPortable=[OBS] ポータブル版OBS ({0}) をインストール中: {1}
+06_LogOBSNoZipForArch=[OBS] {0} 用の .zip が見つかりません。
+06_LogOBSDownloadingAsset=[OBS] ダウンロード中: {0}
+06_LogOBSDownloadedEmpty=ダウンロードしたファイルが空です。
+06_LogOBSExtractingZip=[OBS] ZIPを展開中: {0}
+06_LogOBSPortableInstalled=[OBS] ポータブル版OBS ({0}) のインストールが完了しました。
+06_LogOBSExeNotFoundManual=[OBS] obs64.exeが見つかりません。手動で指定してください。
+06_LogOBSPortableError=[OBS] ポータブル版のインストール中にエラー: {0}
+06_LogOBSPortableCancelled=[OBS] ポータブル版のインストールをキャンセルしました。
+
+# --- Log: Plugin / Uninstall ---
+06_LogPluginNoOBSRoot=[プラグイン] OBSのルートフォルダが検出されませんでした。先にOBSフォルダを選択してください。
+06_LogPluginOBSNotFound=[プラグイン] OBSが見つかりません。先にOBSフォルダを選択してください。
+06_LogUninstallOBSNotFound=[アンインストール] OBSが見つかりません。先にOBSフォルダを選択してください。
+06_LogPluginInstallAbortedAdmin=[プラグイン] インストールを中止しました: 管理者権限が必要です。
+06_LogPluginUninstallAbortedAdmin=[プラグイン] アンインストールを中止しました: 管理者権限が必要です。
+06_LogPluginOpeningPage=[プラグイン] 手動ダウンロードページを開いています: {0}
+06_LogPluginCouldNotOpenBrowser=[プラグイン] ブラウザを開けませんでした: {0}
+
+# --- Log: Scene / Backup / Restore handlers ---
+06_LogNewOBSNotFound=[新規] OBSが見つかりません。
+06_LogAddOBSNotFound=[追加] OBSが見つかりません。
+06_LogBackupOBSNotFound=[バックアップ] OBSが見つかりません。
+06_LogRestoreOBSNotFound=[復元] OBSが見つかりません。
+06_LogAddNoCollectionSelected=[追加] シーンコレクションが選択されていません。
+06_LogNewInstallingLong=[新規] 新しいシーンコレクションをインストール中...
+06_LogNewInstalling=[新規] インストール中...
+06_LogAddAddingLong=[追加] コレクションにソースを追加中: {0}
+06_LogAddAdding=[追加] ソースを追加中...
+06_LogBackupCreating=[バックアップ] バックアップを作成中...
+06_LogRestoreRestoring=[復元] 復元中...
+06_LogNewDone=[新規] 完了！
+06_LogAddDone=[追加] 完了！
+
+# --- MessageBoxes ---
+06_MsgInvalidOBSFolder=選択したフォルダに「bin\64bit\obs64.exe」が含まれていません。
+06_MsgInvalidOBSFolderTitle=無効なOBSフォルダ
+06_MsgOBSOpenFailed=OBSを自動で開けませんでした。`n`n次の場所から手動でOBSを開いてください:`n{0}
+06_MsgOBSNotFoundDialog=OBSが見つかりません。「OBSフォルダを参照」でOBSのインストール先フォルダを選択してください。
+06_MsgOBSNotFoundSimple=OBSが見つかりません。「OBSフォルダを参照」をクリックしてください。
+06_MsgCouldNotOpenBrowser=ブラウザを開けませんでした。`n`n次のURLにアクセスしてください: {0}
+06_MsgSceneInstalled=シーンコレクション「{0}」のインストールに成功しました！`n`n重要: OBSでこの新しいコレクションを表示するには、OBSを閉じて再度開く必要があります。`n`nFFPlay Stream Helperはすぐにリストに表示します。
+06_MsgSourcesAdded=コレクション「{0}」にソースを追加しました！`n`n- MPV-SW-Window (ウィンドウキャプチャ, DXGI)`n- MPV-SW-Audio (win-capture-audio, ffplay.exe)`n`n既存のシーン設定は保持されています。
+06_MsgBackupCreated=バックアップの作成に成功しました！`n`nファイル: {0}`n`n「復元」ボタンで復元できます。
+06_MsgRestoreSuccess=OBS設定の復元に成功しました！`n`nOBSを再起動して変更を確認してください。
+06_MsgErrorTitle=エラー
+06_MsgSuccessTitle=成功
+
+# ===== 07 - Launcher_MSCGUI.ps1 =====
+
+07_WindowTitle=MPV-SW-Capture: ランチャー
+07_AppTitle=ランチャー
+07_Subtitle=インストーラー、設定、すべての外部ツールをここから起動できます。
+07_SecSetup=インストールと設定
+07_SecTools=外部ツール
+07_CloseAfter=ツールを開いたらこのランチャーを閉じる
+07_StatusReady=準備完了。
+07_Opened=起動しました: {0}
+07_ScriptNotFound=ファイルが見つかりません: {0}
+07_NotFoundShort=見つかりません
+07_LaunchFailed={0} を起動できませんでした: {1}
+07_LanguageWriteFailed=言語を保存できませんでした。
+07_SettingsWriteFailed=設定を保存できませんでした。

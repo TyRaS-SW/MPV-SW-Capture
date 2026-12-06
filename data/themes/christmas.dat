@@ -1,0 +1,48 @@
+# Christmas theme.
+
+label = Christmas
+icon = 🎄
+desc = Santa red, tree green and gold
+season = 12-05..12-26
+
+swatch = edge panel accent amber
+
+panel = 2B0D12
+edge = 6B2430
+active = 431820
+card = 35121A
+cardedge = 7C2D3A
+track = 4B1C26
+hi = FFFFFF
+text = F7E4DF
+dim = D9AAA4
+faint = A66E70
+accent = 2FBF5B
+blue = 9BE3FF
+green = 3DDC6B
+amber = FFD24A
+btn_yellow = 4DFF4D
+btn_hover = FFE680
+btn_black = 000000
+dark_red = 8E0F1F
+close_hover = 5C0A14
+mute_hover = B8921E
+
+art = tree      dx=24  ext=22
+art = gift      dx=58  ext=13
+art = tree      dx=88  ext=16  s=0.72
+art = gift      dx=114  ext=10  s=0.72
+art = snowflake dx=46  ext=4  y=9  r=3
+art = snowflake dx=73  ext=4  y=15  r=2.4
+art = snowflake dx=104  ext=4  y=8  r=3
+art = snowflake dx=130  ext=4  y=19  r=2.2
+art = snowflake dx=144  ext=4  y=9  r=3.2
+art = snowflake dx=162  ext=4  y=30  r=2.4
+art = snowflake dx=178  ext=4  y=13  r=3
+art = snowflake dx=200  ext=4  y=34  r=2.6
+art = snowflake dx=216  ext=4  y=10  r=2.2
+art = snowflake dx=238  ext=4  y=25  r=3.2
+art = snowflake dx=260  ext=4  y=12  r=2.4
+art = snowflake dx=282  ext=4  y=35  r=2.6
+art = snowflake dx=304  ext=4  y=17  r=3
+art = snowflake dx=326  ext=4  y=28  r=2.2

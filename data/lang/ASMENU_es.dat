@@ -11,7 +11,6 @@
 
 # --- 1. UI general --------------------------------------------------------
 Quick=Opciones Rápidas
-Hover Volume Sidebar=Barra de Volumen al Pasar el Cursor
 CAPTURE=CAPTURA
 HELP=AYUDA
 Take Screenshot=Tomar Captura
@@ -83,7 +82,7 @@ DESC_CAPTURE=CAPTURA|Toma capturas o graba clips de video de tu partida.
 DESC_VIDEO_OPTIONS=OPCIONES DE VIDEO|Ajusta color, relación de aspecto, desentrelazado y movimiento.
 DESC_AUDIO=AUDIO|Controla el volumen, silencia y usa Amplificación de Audio hasta 400%.
 DESC_HELP=AYUDA|Busca actualizaciones, abre el sitio web o únete a la comunidad de Discord.
-DESC_TOOLS=HERRAMIENTAS|Inicia MPV-SW-Capture TOOLS, INSTALLER o SETUP directamente desde aquí.
+DESC_TOOLS=HERRAMIENTAS|Inicia las herramientas externas de MPV-SW-Capture directamente desde aquí.
 
 # --- 5. Descripciones por pestaña -----------------------------------------
 DESC_WINDOW_SIZE=TAMAÑO|Elige el tamaño de la ventana entre 0.5x y 2.0x, o pantalla completa.
@@ -95,7 +94,63 @@ DESC_AUDIO_ALL=TODO|Acciones rápidas de volumen: +10%, -10%, silenciar, o fijar
 DESC_AUDIO_AUDIO_BOOST=AMPLIFICACIÓN DE AUDIO|Amplifica el audio por encima de 100% (hasta 400%) para contenido de volumen bajo.
 DESC_AUDIO_AUDIO_OUTPUT_MODE=MODO DE SALIDA|Elige qué motor de audio maneja el stream de captura.
 DESC_VIDEO_OPTIONS_INPUT_RESOLUTION=RESOLUCIÓN DE ENTRADA|Escala la imagen dinámicamente. No cambia la señal física de la capturadora.
+DESC_VIDEO_OPTIONS_FPS=FPS|Cambia los FPS a un valor distinto que sea compatible con tu tarjeta de captura.
+DESC_TOOLS_INSTALLERS=INSTALADORES|Ejecuta el INSTALADOR o CONFIGURACIÓN de MPV-SW-Capture directamente desde aquí.
 
 # --- 6. Ayudas de teclado / mouse -----------------------------------------
-KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change to next section. [ESC] Close menu.=TECLADO: [FLECHAS] Mover. [ENTER] Aplicar. [TAB] Cambiar a la siguiente sección. [ESC] Cerrar menú.
+KEYBOARD: [ARROW KEYS] Move. [ENTER] Apply. [TAB] Change next section. [ESC] Close menu.=TECLADO: [FLECHAS] Mover. [ENTER] Aplicar. [TAB] Cambiar siguiente sección. [ESC] Cerrar menú.
 MOUSE: Click any section to choose an option.=MOUSE: Haz clic en cualquier sección para elegir una opción.
+
+# --- 7. Nombres de secciones / pestañas ---
+SHADERS=SHADERS
+SHAPES=FORMAS
+CROPS=RECORTES
+BEZELS=MARCOS
+WINDOW=VENTANA
+VIDEO OPTIONS=OPCIONES DE VIDEO
+AUDIO=AUDIO
+TOOLS=HERRAMIENTAS
+MENU OPTIONS=OPCIONES DEL MENÚ
+THEMES=TEMAS
+SIZE=TAMAÑO
+POSITION=POSICIÓN
+ROTATION=ROTACIÓN
+OTHER OPTIONS=OTRAS OPCIONES
+WINDOW EXTRAS=EXTRAS DE VENTANA
+INPUT RESOLUTION=RESOLUCIÓN DE ENTRADA
+
+# --- 8. Tarjetas Quick / Opciones del Menú ---
+Toggle Full RGB (0-255)=Activar RGB Completo (0-255)
+Toggle Input Resolution=Cambiar Resolución de Entrada
+Stretch Window=Estirar Ventana
+Disable Date Themes=Desactivar Temas por Fecha
+Other=Otros
+
+# --- 9. Nombres y descripciones de temas (label y desc de data/themes/*.dat) ---
+Default Theme=Tema por Defecto
+Slate blue, coral accent=Azul pizarra, acento coral
+Midnight=Medianoche
+OLED blue-black, violet accent=Azul-negro OLED, acento violeta
+Cyberpunk=Cyberpunk
+Neon magenta, cyan and yellow=Neón magenta, cian y amarillo
+Retro=Retro
+Soft green terminal, muted amber=Terminal verde suave, ámbar tenue
+Smart TV=Smart TV
+Charcoal with TV-style blue focus=Carbón con foco azul tipo TV
+Light=Luminoso
+Mid gray, dark text, rose accent=Gris medio, texto oscuro, acento rosa
+Christmas=Navidad
+Santa red, tree green and gold=Rojo Papá Noel, verde árbol y dorado
+Halloween=Halloween
+Pumpkin orange, black and slime green=Naranja calabaza, negro y verde viscoso
+New Year=Año Nuevo
+Black tie: gold, silver and champagne=Etiqueta negra: dorado, plata y champán
+
+# --- 10. Varios (barra de volumen, mensajes OSD) ---
+VOL=VOL
+BST=AMP
+Could not save hover volume setting=No se pudo guardar el ajuste de la barra de volumen
+
+# --- 11. Pie de TEMAS ---
+DESC_MENU_OPTIONS_THEMES=TEMAS|Elige un tema para este menú. Se recordará entre sesiones.
+DESC_MENU_OPTIONS_SETTINGS=AJUSTES|Ajustes del menú. Cambia opciones que solo afectan a este menú.

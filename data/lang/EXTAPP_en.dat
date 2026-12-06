@@ -1,0 +1,829 @@
+# EXTAPP_en.dat - By TyRaS-SW - English strings for the external apps
+# key=value format, one entry per line (UTF-8).
+# Do not translate keys; only translate the right side of '='.
+# Placeholders like {0} and {1} must be kept as they are.
+# One shared file for all external apps: add a '# ===== NN - <program> =====' section per program.
+# Keys must be unique across the whole file. Prefix convention: shared_, 01_, 02, etc..
+
+# ===== Shared (used by more than one program) =====
+
+shared_LanguageChanged=Language changed
+
+# ===== 01 - CaptureRescue_WPF.ps1 =====
+
+# --- Status cards ---
+01_HelperScripts=helper scripts: {0}
+01_OtherFolderCount=other folder: {0}
+01_StateClosed=Closed
+01_StateNotResponding=Not responding
+01_StateRunning=Running
+01_CardFree=Free
+01_CardInUse=In use
+01_CardInUseSub=Held by the programs shown
+01_CardLocked=Locked
+01_CardLockedSub=No known program uses it
+01_CardNotFound=Not found
+01_CardNotFoundSub=Windows does not see it
+01_CardNoVideo=No video
+01_CardNoVideoSub=Opens but sends no frames
+01_CardTestError=Test error
+01_CardCannotTest=Cannot test
+01_CardCannotTestSub=ffmpeg/ffplay missing
+01_CardNotSet=Not set
+01_CardNotSetSub=video_device is empty
+01_CardNotChecked=Not checked
+01_CardNotCheckedSub=Press CHECK STATUS
+01_CardFreeSub=Opens correctly  {0}
+
+# --- Main window ---
+01_VideoDeviceNotSetShort=(not set in MPV-SW-Capture.bat)
+01_AdminYes=Administrator: yes
+01_AdminNo=Not administrator: USB reset unavailable
+01_AppTitle=Capture Rescue
+01_WindowTitle=MPV-SW-Capture: Capture Rescue
+01_Subtitle=MPV-SW-Capture will not open? This tool frees the capture card without restarting your PC.
+01_CaptureCardLabel=Capture card
+01_BtnFix=FIX NOW
+01_BtnCheck=CHECK STATUS
+01_BtnCloseProgs=CLOSE PROGRAMS ONLY
+01_BtnResetCard=RESET CARD ONLY
+01_ToggleAllFolders=Also close mpv / ffplay / ffmpeg started from other folders
+01_ActivityTitle=ACTIVITY
+01_CardTitle=CAPTURE CARD
+01_StatusReady=Ready.
+
+# --- Check results ---
+01_ProcNotResponding={0} (PID {1}) is NOT responding
+01_ProcRunning={0} (PID {1}) is running
+01_ProcOtherFolder={0} (PID {1}) runs from another folder - not touched
+01_NoProgramsRunning=No MPV-SW-Capture programs are running
+01_VideoDeviceNotSetBat=video_device is not set in MPV-SW-Capture.bat
+01_CardNotUsb=The card '{0}' is not a USB device (bus: {1}). Closing programs and the open test work, but restarting the device is USB-only.
+01_CardNotDetected=Windows does not detect the capture card '{0}' (unplugged, or its Windows name does not match)
+01_CardDetected=Capture card detected (VID {0} / PID {1})
+01_UsbStatus=USB device status: {0}
+01_ProbeFree=The card opens correctly
+01_ProbeBusy=The card cannot be opened: something is holding it (Could not run graph)
+01_ProbeMissing=DirectShow does not list the card
+01_ProbeNoFrames=The card opened but sent no video within 12 seconds
+01_ProbeNoExe=ffmpeg.exe / ffplay.exe not found: cannot test the card
+01_ProbeFailed=The test failed: {0}
+
+# --- Closing programs ---
+01_NoProgramsToClose=No programs to close
+01_ClosingProc=Closing {0} (PID {1})...
+01_ProcsClosed={0} process(es) closed
+01_ProcStuck={0} (PID {1}) did not close: it is stuck inside the driver. Restarting the device usually frees it (USB cards only).
+
+# --- USB restart ---
+01_NonUsbCannotRestart=This card is not USB, so it cannot be restarted from here. Restart the PC, or disable and enable it in Device Manager.
+01_NeedAdmin=Administrator rights are needed to restart the USB device. Close this tool and run it as administrator.
+01_CardScanning=Windows does not see the card. Asking Windows to scan for hardware changes...
+01_CardStillNotDetected=The card is still not detected. Check the cable and the USB port.
+01_CardBackShort=The card is back
+01_RestartingUsb=Restarting USB device {0}...
+01_UsbRestartRefused=Windows refused to restart the USB device
+01_UsbRestartedWaiting=USB device restarted. Waiting for Windows to bring it back...
+01_CardBackOk=The card is back (status OK)
+01_CardNoOkInTime=The card did not report status OK in time
+
+# --- Check / Close / Reset actions ---
+01_StatusChecking=Checking...
+01_CardHeldByPrograms=The card is held by the programs above (normal while MPV-SW-Capture is open). If it is frozen, press FIX NOW.
+01_StatusTestingCard=Testing that the card opens...
+01_AllFine=Everything looks fine. You can start MPV-SW-Capture.
+01_PressFixToFree=Press FIX NOW to free the card.
+01_ProgramNotResponding=A program is not responding. Press FIX NOW.
+01_StatusCheckFinished=Check finished.
+01_StatusClosingPrograms=Closing programs...
+01_CloseDone=Done. Press CHECK STATUS to verify the card.
+01_StatusProgramsClosed=Programs closed.
+01_SomeStuckUseFix=Some programs are stuck. Use FIX NOW (it restarts the USB device).
+01_StatusSomeNotClosed=Some programs did not close.
+01_StatusRestartingCard=Restarting the capture card...
+01_StatusCardRestarted=Card restarted.
+01_StatusCardNotRestarted=The card could not be restarted.
+
+# --- FIX NOW steps ---
+01_Step1Status=Step 1/4: closing programs...
+01_Step1Log=Step 1/4: closing programs that may hold the card
+01_Step2Status=Step 2/4: testing the card...
+01_Step2Log=Step 2/4: checking that the card opens
+01_StatusNotConfigured=video_device is not configured.
+01_OtherAppsHolding=These apps may be holding the card: {0}. Close them and press FIX NOW again, or press RESET CARD ONLY to force the USB restart.
+01_StatusOtherApp=Another app may be using the card.
+01_Step3Status=Step 3/4: restarting the device...
+01_Step3Log=Step 3/4: the card is still locked, trying to restart the device
+01_StuckGone=The stuck program is gone
+01_ProcStillThere={0} (PID {1}) is still there
+01_Step3NoRestart=Step 3/4: no USB restart needed
+01_Step4Status=Step 4/4: verifying...
+01_Step4Log=Step 4/4: verifying again
+01_Step4Already=Step 4/4: already verified in step 2
+01_DoneFreeLog=DONE: the capture card is free. You can start MPV-SW-Capture now.
+01_DoneFreeStatus=Done: the card is free.
+01_CardAnsweredUnverified=The card answered but could not be verified. Try starting MPV-SW-Capture; if the mode is rejected, run CardCheck.
+01_StatusWarnings=Finished with warnings.
+01_FailNonUsb=The card is still not available. It is not a USB card, so it cannot be restarted from here: restart the PC, or disable and enable it in Device Manager.
+01_FailUsb=The card is still not available. Unplug it, wait 5 seconds and plug it into a different USB 3 port (blue). If it still fails, restart the PC.
+01_StatusStillLocked=The card is still locked.
+
+# --- Startup ---
+01_NotAdminStartup=Not running as administrator: closing programs works, but restarting the USB device does not. Run this tool as administrator for the full rescue.
+
+# --- Language ---
+01_LanguageWriteFailed=Could not save the language setting
+
+# ===== 02 - StreamMenu_MSC.ps1 =====
+
+# --- Header ---
+02_StreamMenuTitle=STREAM MENU
+02_StreamMenuSubtitle=External control for MPV-SW-Capture
+
+# --- Sliders ---
+02_Volume=VOLUME
+02_AudioBoost=AUDIO BOOST
+
+# --- Lock / OSD ---
+02_LockMenu=Lock Menu
+02_UnlockMenu=Unlock Menu
+02_HideOSD=Hide OSD Messages
+02_ShowOSD=Show OSD Messages
+
+# --- Action buttons ---
+02_Screenshot=Screenshot
+02_Record=Record
+02_InfoStream=Info Stream
+02_CleanALL=Clean ALL
+02_ShowMenu=Show Menu
+02_ReloadConfig=Reload Config
+
+# --- Open / Close ---
+02_OpenMPV=Open MPV-SW-Capture
+02_CloseMPV=Close MPV-SW-Capture
+
+# --- Toggles ---
+02_AutoICC=Auto ICC
+02_AutoICCOn=Auto ICC: ON
+02_Fullscreen=Fullscreen
+02_FullscreenOn=Fullscreen: ON
+02_OnTop=On Top
+02_OnTopOn=On Top: ON
+02_FitFull=Fit Fullscreen
+02_FitFullOn=Fit Fullscreen: ON
+02_FillScreen=Fill Screen
+02_FillScreenOn=Fill Screen ✓
+
+# --- Position + Shader + Shapes + Crops + Bezels ---
+02_WindowPosition=WINDOW POSITION
+02_Shader=SHADER
+02_Shapes=SHAPES
+02_Crops=CROPS
+02_Bezels=BEZELS
+02_Apply=Apply
+
+# --- Folder shortcuts + Tools ---
+02_OpenRecordings=Open Recordings
+02_OpenScreenshots=Open Screenshots
+02_CreateShortcut=Create Desktop Shortcut
+02_OpenTools=Open TOOLS
+
+# --- Status / log ---
+02_Connected=Connected
+02_Connecting=Connecting...
+02_Disconnected=Disconnected (waiting for mpv)
+02_MPVClosed=MPV closed
+02_NoShaderSelected=No shader selected
+02_NoShapeSelected=No shape selected
+02_NoCropSelected=No crop selected
+02_NoBezelSelected=No bezel selected
+02_AppliedShader=Applied shader
+02_AppliedShape=Applied shape
+02_AppliedCrop=Applied crop
+02_AppliedBezel=Applied bezel
+02_ConfigReloaded=Config reloaded
+02_CleanALLApplied=Clean ALL applied
+02_ScreenshotSaved=Screenshot saved
+02_RecordToggled=Record toggled
+02_ASSMenuToggled=ASS menu toggled
+02_InfoToggled=Info toggled
+02_OpenedRecordings=Opened recordings folder
+02_OpenedScreenshots=Opened screenshots folder
+02_RecordingsNotFound=Recordings folder not found
+02_ScreenshotsNotFound=Screenshots folder not found
+02_OpenedTools=Opened TOOLS folder
+02_ToolsNotFound=tools folder not found
+02_ShortcutCreated=Desktop shortcut created
+02_ShortcutFailed=Could not create shortcut
+02_ScriptNotFound=StreamMenu_MSC.ps1 not found
+02_LaunchedMPV=Launched MPV-SW-Capture
+02_LaunchedMPVExe=Launched mpv.exe
+02_MPVNotFound=mpv.exe not found
+
+# --- Window positions ---
+02_PosTopLeft=Position: Top Left
+02_PosTopCenter=Position: Top Center
+02_PosTopRight=Position: Top Right
+02_PosCenterLeft=Position: Center Left
+02_PosCenter=Position: Center
+02_PosCenterRight=Position: Center Right
+02_PosBottomLeft=Position: Bottom Left
+02_PosBottomCenter=Position: Bottom Center
+02_PosBottomRight=Position: Bottom Right
+02_FocusMPV=Focus MPV
+02_MPVFocused=MPV brought to front
+02_MPVFocusFailed=Could not focus MPV
+
+# --- Recording ---
+02_RecordingHintClose=Recording in progress. Press Record again to stop, then wait for processing to finish before closing.
+02_ProcessingHintClose=Processing recording. Please wait before closing.
+02_CannotCloseWhileRecording=Cannot close: recording or processing in progress.
+
+# ===== 03 - CardCheck_MSCGUI.ps1 =====
+
+03_WindowTitle=Capture Card Check
+03_Subtitle=Analyze your capture card and get tuning proposals for MPV-SW-Capture.
+03_VideoDevice=Capture card
+03_AudioDevice=Audio device
+03_Scan=Scan Devices
+03_LiveTest=Run live capture test (briefly opens the card)
+03_Seconds=seconds/mode:
+03_TopTest=Also live-test the top 5 resolutions (slower)
+03_Exhaustive=Exhaustive: live-test every mode (very slow)
+03_Analyze=ANALYZE CARD
+03_ViewReport=VIEW FULL REPORT
+03_ApplyChanges=APPLY CHECKED CHANGES
+03_RestoreDefaults=RESTORE DEFAULT OPTIONS
+03_ApplyNote=Restart MPV-SW-Capture after applying changes.
+03_Status=STATUS
+03_TopRes=TOP RECOMMENDED RESOLUTIONS
+03_ApplyRes=Apply Selected Res
+03_Modes=SUPPORTED MODES
+03_Suggestions=SUGGESTED SETTINGS FOR MPV-SW-CAPTURE
+03_CardTitle=CAPTURE CARD
+03_ConnTitle=CONNECTION
+03_BwTitle=BANDWIDTH
+03_ResultTitle=RESULT
+03_Ready=Ready.
+03_Scanning=Scanning DirectShow devices...
+03_ScanDone=Scan done. Pick your capture card and press ANALYZE.
+03_NoDevices=No devices found. Is the card plugged in?
+03_LastCheck=Last check: 
+03_Never=never
+03_NotAnalyzed=Not yet analyzed
+03_Detected=Detected & working
+03_NoModes=No modes reported
+03_NoCard=NO CARD
+03_Poor=POOR
+03_Fair=FAIR
+03_Good=GOOD
+03_Excellent=EXCELLENT
+03_TestFailures=Test failures
+03_SomeInstability=Some instability
+03_SomeSuggestions=Some suggestions
+03_AllGood=All good
+03_Usb3Cap=USB 3 card on a USB 2 link
+03_Usb2Link=USB 2.0 link (~35 MB/s)
+03_Capped=Capped at ~35 MB/s
+03_UsbSpeedUnknown=Speed not determined
+03_SuperSpeed=SuperSpeed link detected
+03_FullBw=Full bandwidth available
+03_Compressed=Compressed
+03_ReadingModes=Reading video modes...
+03_ReadingAudio=Reading audio capabilities...
+03_UsbLink=Detecting USB link speed...
+03_SelectDev=Select a video device first.
+03_ConfirmTest=mpv/ffplay/ffmpeg is running. If MPV-SW-Capture is using the card, the live test will fail.`r`n`r`nContinue anyway?
+03_TestProgress=Live test {0}/{1}: {2} {3}x{4} @ {5}fps...
+03_TestTop=Live test {0}/{1} (top): {2} {3}x{4} @ {5}fps...
+03_TestAll=Live test {0}/{1} (all): {2} {3}x{4} @ {5}fps...
+03_Applying=Applying changes...
+03_ApplyDone=Changes applied. Restart MPV-SW-Capture to take effect.
+03_ApplyFailed=Could not apply changes.
+03_NoChecks=No changes selected.
+03_Restored=Default options restored.
+03_ErrNoFfplay=ffplay.exe not found in {0}
+03_Stats=1) Scan devices  2) Pick your capture card  3) ANALYZE CARD
+
+# --- Recommendations, report and misc (added for the WPF version) ---
+
+03_Best=Best
+03_VsBest=vs Best
+03_TestedOk=tested OK
+03_DropsInTest=drops in test
+03_FailedInTest=failed in test
+03_FitsFmt=fits {0}
+03_NearLimit=near limit
+03_OverLimit=over limit
+03_StatusNoModes=No video modes reported. Close MPV-SW-Capture or any app using the card and analyze again.
+03_StatusTargetProfile=Target profile: {0} @ {1}, format {2}.
+03_RecNoConfig=MPV-SW-Capture config not found. Nothing to compare; values above are still valid.
+03_RecDeviceMismatch=Config uses '{0}' but you analyzed '{1}'. Changing only settings (not the device) mixes two cards.
+03_ActDevice=Device = {0}
+03_RecSizeNotListed=Config forces video_size={0} but the card doesn't list it. Suggested: {1}.
+03_ActResolution=Resolution = {0}
+03_RecSizeBetter=Card supports {0} (current) but its best profile is {1}.
+03_RecSizeOk=video_size={0} is supported.
+03_RecFpsAutoPref=Capture is in AUTO (driver decides). Your FPS preference is {0}: set it explicitly so the driver doesn't pick another rate (card max here: {1}).
+03_RecFpsAutoSweet=Capture is in AUTO (driver decides). For a live preview on your {0} Hz display, {1} fps is the sweet spot (card can do {2}).
+03_RecFpsAutoFull=Capture is in AUTO (driver decides). Your {0} Hz display can show the card's full {1} fps at this mode.
+03_RecFpsAutoOnly=Capture is in AUTO (driver decides). Only change this if you notice fewer than {0} fps and want {0}.
+03_ActFps=FPS = {0}
+03_RecFpsNotOffered=capture_fps={0} not offered at {1}x{2} (max {3}). Suggested: {4}.
+03_RecFpsMatchesPref=capture_fps={0} matches your FPS preference.
+03_RecFpsDiffersPref=capture_fps={0} differs from your FPS preference. Suggested: {1} fps.
+03_RecFpsExceedsDisplay=capture_fps={0} exceeds your {1} Hz display. Live preview will judder (2:1 frame drops). Use {2} fps for smooth preview, or keep {0} only if recording for later editing.
+03_ActFpsPreview=FPS = {0} (preview)
+03_RecFpsCanGoHigher=capture_fps={0} works, but you can go up to {1} fps ({2}).
+03_RecFpsMatchesTarget=capture_fps={0} matches the recommended target here.
+03_RecFormatAuto=Video format is AUTO (driver default). Some USB3 cards have their default to MJPEG - force a format if you see that.
+03_ActFormat=Format = {0}
+03_RecFormatNotOffered=Forced format '{0}' not offered at {1}x{2}. Suggested: {3}.
+03_RecFormatBetter=Forced format is '{0}', best for this card is '{1}'.
+03_RecFormatBest=Forced format '{0}' is the best one.
+03_RecBufferSmall=Buffer too small - may cause drops. Set to {0}M.
+03_ActBuffer=Buffer = {0}M
+03_RecBufferOptional=rtbufsize={0}M holds ~{1} frames; {2}M (~5) is more comfortable. Optional.
+03_RecBufferFine=rtbufsize={0}M holds ~{1} frames: fine.
+03_RecBwUsb2=Target needs ~{0} MB/s but the card is linked at USB 2.0 (~35 MB/s sustained). Plug it into a USB 3.x port (blue / SS) with a short direct cable, or choose a compressed (MJPEG) mode.
+03_RecBwBeyondUsb3=Target needs ~{0} MB/s raw - beyond USB 3.0 in practice. Needs USB 3.1 Gen2 or a lower mode.
+03_RecBwNeedsUsb3=Target needs ~{0} MB/s - the card MUST be on a USB 3.x port (USB 2.0 sustains ~35 MB/s).
+03_RecTargetDropped=Target mode dropped frames. Try rtbufsize={0}M, close background apps, use a direct USB 3.x port.
+03_RecAudioCrackle=If audio crackles too: MSC_AUDIO_PERIOD=default and MSC_AUDIO_BUFFER_MS=40.
+03_ActAudioPeriod=Audio period = default
+03_RecVoGpuNext=gpu-next is the recommended renderer for low-latency capture.
+03_ActVo=Video output = gpu-next
+03_RecGpuApi=d3d11 is the native Windows path with the lowest latency.
+03_ActGpuApi=GPU API = d3d11
+03_RecHwdecNo=Uncompressed video needs no decoding. 'no' gives the lowest latency.
+03_ActHwdecNo=Hardware decode = no
+03_RecHwdecAuto=MJPEG dropped frames. Try decoding on the GPU (adds a bit of latency).
+03_ActHwdecAuto=Hardware decode = auto-safe
+03_RecDemuxer=Disable the demuxer thread for the lowest latency.
+03_ActDemuxer=Demuxer thread = no
+03_RecSwapchain=Swapchain depth=1 gives the lowest latency.
+03_ActSwapchain=Swapchain depth = 1
+03_RecThreads=1 decode thread gives the lowest latency for a single stream.
+03_ActThreads=Decode threads = 1
+03_RecScaleDiscrete=Dedicated graphics card detected ({0}): GPU scaling is a good fit and takes the upscaling work off the CPU.
+03_RecScaleIntegModern=Modern integrated graphics detected ({0}): it handles GPU scaling easily and takes the upscaling work off the CPU.
+03_RecScaleInteg=Older or unrecognised integrated graphics ({0}): CPU scaling is the safer choice.
+03_RecScaleNoGpu=No usable graphics adapter detected ({0}): CPU scaling is required.
+03_RecScaleVo=The renderer is '{0}', which cannot run shaders: CPU scaling is required.
+03_RecScaleOk=Scaling mode is already {0}, which suits this PC.
+03_RecScaleNote=Takes effect the next time MPV starts.
+03_ActScaleGpu=Scaling mode = GPU
+03_ActScaleCpu=Scaling mode = CPU
+03_RepCapabilities=CAPABILITIES (DirectShow modes)
+03_RepNoModes=No modes reported.
+03_RepRangeNote=(* = driver exposes a resolution range; standard sizes inside it are listed)
+03_RepLimits=LIMITS
+03_RepMaxRes=Max resolution : {0}x{1} ({2}, up to {3} fps)
+03_RepMaxFps=Max FPS overall: {0} fps ({1} @ {2}x{3})
+03_RepBitDepth=Bit depth / HDR  : {0}
+03_RepTenBitYes=10-bit or HDR-tagged formats detected (e.g. P010). HDR capture path may be usable - test with an HDR-aware player.
+03_RepTenBitNo=No 10-bit formats reported - SDR only
+03_RepVrr=VRR              : {0}
+03_RepVrrNote=NOT detectable via DirectShow. Disable VRR on the source and use a fixed fps.
+03_RepChroma=Chroma / format   : {0}
+03_RepRange=Range / matrix    : {0}
+03_RepNotReported=not reported
+03_RepLiveTest=LIVE TEST
+03_RepNotRun=Not run.
+03_RepMethod=method: {0}
+03_RepCurrentSettings=CURRENT MPV-SW-CAPTURE SETTINGS
+03_RepConfigNotFound=Config not found.
+03_RepRecommendations=RECOMMENDATIONS FOR THIS CARD
+03_RepAudioCaps=AUDIO DEVICE CAPABILITIES
+03_RepNotReportedDot=Not reported.
+03_AgoNow=just now
+03_AgoMin={0} min ago
+03_AgoHour={0} h ago
+03_AgoDays={0} days ago
+03_FpsAuto=AUTO
+03_ColRes=Res
+03_ColFormat=Format
+03_ColRatio=Ratio
+03_ColComment=Comment
+03_SuperSpeedPlus=SuperSpeed+ link detected
+03_ScanningShort=Scanning...
+03_NoDevicesShort=No devices
+03_DevCounts={0} video, {1} audio
+03_StatusNoModesInUse=No modes reported. The card may be in use or the name is wrong.
+03_DisplayCapped=(display {0} Hz, capped from {1} fps)
+03_AnalysisDone=Analysis done. Report saved: {0}
+03_AnalysisDoneNoSave=Analysis done, but the report could not be saved.
+03_ErrorFmt=Error: {0}
+03_ConfigNotFound=Configuration not found.
+03_ApplyConfirmHead=Apply these settings to MPV-SW-Capture:
+03_Continue=Continue?
+03_AppliedWarnings=Applied with warnings. Pattern not found for: {0}
+03_ApplyResConfirm=Apply {0} @ {1} fps ({2}) to MPV-SW-Capture?
+03_AppliedRes=Applied {0} @ {1} fps. Restart MPV-SW-Capture.
+03_ErrApplyRes=Error applying resolution: {0}
+03_RestoreConfirm=Reset ALL video options to factory defaults? Audio settings are not touched.
+03_LoadedPrevious=Loaded previous report: {0}
+03_ColResolution=Resolution
+03_ColRaw=Raw
+03_ColRawBw=Raw MB/s
+03_ColMjpegEst=MJPEG est.
+03_LanguageWriteFailed=Could not save the language setting
+
+# --- Analysis status messages ---
+03_ChkNoModes=Card did not report any video modes (may be in use by another app)
+03_ChkConnected=Capture card is connected and reports {0} video mode(s)
+03_ChkLinkNegotiated=Connection: {0} link negotiated (full bandwidth available)
+03_ChkUsb3Full=Connection: USB 3.x (full bandwidth available)
+03_ChkUsb3Downgraded=Connection: card supports USB 3.x but the link negotiated at {0}. Use a USB 3.x port (blue/SS) and a good cable.
+03_ChkLinkCapped=Connection: {0} link (bandwidth capped at ~35 MB/s)
+03_ChkUsb2Likely=Connection: likely USB 2.0 (bandwidth capped at ~35 MB/s)
+03_ChkUsbUnknown=Connection: USB speed could not be determined
+03_ChkBestMode=Best mode: {0} @ {1} fps ({2}, {3})
+03_ChkDisplayLimits=Card can do {0} fps at this mode, but your display is {1} Hz. {2} fps recommended for judder-free preview.
+03_ChkFpsPref=FPS preference: {0} fps - Best mode and suggestions follow it
+03_ChkFpsAboveDisplay={0} fps is above your {1} Hz display: live preview will judder (fine for recording)
+03_ChkBelowPref=This card reaches only {0} fps at {1}, below your {2} fps preference
+03_ChkTestFailed={0} mode(s) failed to open in the live test
+03_ChkTestUnstable={0} mode(s) had frame drops or instability
+03_ChkTestClean=Live test: all tested modes ran cleanly
+03_ChkRawMjpegSame=Both uncompressed (yuyv422) and compressed (mjpeg) reach the same fps at 1080p
+03_ChkTradeoff1080=Trade-off at 1080p: raw {0} fps vs compressed {1} fps
+03_ChkHdrAvailable=HDR / 10-bit formats available via DirectShow (e.g. P010). HDR capture path may be usable - enable HDR on the source and test with an HDR-aware player.
+03_ChkNoTenBit=No 10-bit formats reported by the driver - configure SDR on the source
+03_ChkAudio48k=Audio device supports 48000 Hz (optimal for WASAPI)
+03_ChkScaleAdvice=Recommended scaling: {0} ({1})
+03_ChkAudioNo48k=Audio device does not list 48000 Hz (Windows will resample)
+
+# --- Report and extra messages ---
+03_RepTitle=MPV-SW-Capture - Capture Card Report
+03_RepLblDate=Date
+03_RepLblVideoDev=Video device
+03_RepLblAudioDev=Audio device
+03_RepLblDisplay=Display
+03_RepLblUsbId=USB ID
+03_RepLblUsbLink=USB link
+03_RepLblUsbProbe=USB probe
+03_RepLblFpsPref=FPS pref
+03_RepLblTools=Tools
+03_RepLblTargetFps=Target fps
+03_RepDisplayHz={0} Hz (primary display)
+03_RepNotDetected=not detected
+03_RepNotDetectedEst=not detected (estimated from video modes)
+03_RepUsb3CheckPort=(card is USB 3 capable - check port/cable)
+03_RepToolsOk=ffplay.exe OK | ffmpeg.exe found
+03_RepToolsNoFfmpeg=ffplay.exe OK | ffmpeg.exe NOT found (live test limited)
+03_RepTargetFps={0} fps recommended (card max {1} fps, limited by {2})
+03_RepLimByPref=FPS preference
+03_RepLimByDisplay=display
+03_RepColType=Type
+03_RepColFps=FPS
+03_RepColColor=Color
+03_RepRawLbl=raw
+03_RepCompLbl=compressed
+03_RepModeFps={0} {1} fps ({2})
+03_RepModeNone={0} -
+03_RepTestRow=[{0}] {1,-9} {2,-10} req {3,-6} measured {4,-10} drops {5,-4} buffer-drops {6}
+03_RepEmptyAuto=(empty = AUTO)
+03_RepNotForced=(not forced)
+03_RepAudioRow=ch {0}-{1}  bits {2}-{3}  rate {4}-{5} Hz
+03_RepRawOutput=RAW ffplay -list_options OUTPUT
+03_RecWhyDisplay=display-limited; card can do {0}
+03_RecWhyCardMax=card max
+03_UsbConfirmedLive=SuperSpeed (USB 3.x) - confirmed by live test
+03_UsbProbeOverride=[overridden: clean live test above USB 2 bandwidth]
+
+# ===== 04 - Video_MSCGUI.ps1 =====
+
+# --- Main window ---
+04_WindowTitle=MPV-SW-Capture: Video Options Manager
+04_AppTitle=Video Options
+04_Subtitle=Edit the video options stored in MPV-SW-Capture.
+04_StatusReady=Ready.
+04_ActivityTitle=ACTIVITY
+04_LanguageWriteFailed=Could not save the language setting
+
+# --- Paths ---
+04_PathsNote=The GUI program stays in /tools. The file edited by this program is /data/MPV-SW-Capture.bat. Custom JSON files are saved in /tools.
+04_PathRoot=Root folder
+04_PathTools=Tools folder
+04_PathBat=BAT file
+04_PathJson=Custom JSON
+
+# --- Settings ---
+04_SettingsTitle=MPV LAUNCH SETTINGS
+04_DefaultLegend=Values in orange are the defaults
+04_Auto=Auto
+04_Rtbuf=Video Buffer Size
+04_RtbufHelp=Set the video buffer size used by mpv before playback. Lower values reduce lag, higher values improve stability. Default: 24M.
+04_VideoSize=Video Resolution
+04_VideoSizeHelp=Force the default resolution. "1080p" is most stable. Use "720p" if you get lag at 1080p.
+04_Fps=FPS
+04_FpsHelp=Force the FPS. "Auto" (default) lets the capture card decide. "60", "120" or "30" force that rate: use them only if your card supports it.
+04_Threads=Video Decode Threads
+04_ThreadsHelp=Best for low latency is "1". "0" uses automatic values and can increase buffering.
+04_WindowScale=Window Scale
+04_WindowScaleHelp=Adjust the initial mpv window size. Higher values make the window larger.
+04_Hwdec=Hardware Decode
+04_HwdecHelp="no" is default. "auto-safe" reduces CPU usage. "auto", "yes" are aggressive.
+04_Vo=Video Output
+04_VoHelp="gpu-next" is modern and best. "gpu" is for older PCs.
+04_DemuxerThread=Demuxer Thread
+04_DemuxerHelp="no" is recommended to reduce latency.
+04_GpuApi=GPU API
+04_GpuApiHelp="d3d11" is native Windows (best for HDR). "vulkan" is alternative. "opengl" is legacy.
+04_ScaleMode=Scaling Mode
+04_ScaleModeHelp="GPU" scales with a graphics shader (less CPU load). "CPU" uses the libavfilter scale filter. Only used when enlarging the resolution. Applies on the next MPV start.
+04_SwapchainDepth=Swapchain Depth
+04_SwapchainDepthHelp="1" = lowest latency (recommended). "2" or "3" = more stable on slower GPUs (adds latency).
+04_InputFormat=Input Video Format
+04_InputFormatHelp="auto": default. "mjpeg": compressed format. "yuyv422": RAW quality. Some formats may not be compatible.
+
+# --- Buttons ---
+04_BtnSave=SAVE TO FILES
+04_BtnReload=RELOAD FROM SAVED OPTIONS
+04_BtnRestoreDefaults=RESTORE DEFAULT OPTIONS
+04_BtnSaveCustom=SAVE CUSTOM OPTIONS
+04_BtnImportCustom=IMPORT CUSTOM OPTIONS
+04_BtnYes=Yes
+04_BtnNo=No
+
+# --- Messages / log ---
+04_MsgBatMissing=MPV-SW-Capture.bat was not found in /data.
+04_MsgLineMissing=The mpv start line was not found in the BAT file.
+04_MsgSaved=FILES updated successfully.
+04_MsgReload=Values reloaded from FILES.
+04_MsgDefaultsApplied=Default options restored and written to FILES.
+04_MsgJsonSaved=Custom options JSON saved: {0}
+04_MsgJsonImported=Custom options imported and written to FILES.
+04_MsgJsonMissing=JSON file was not found.
+04_MsgJsonInvalid=The JSON file is invalid or incomplete.
+04_MsgImportConfirm=Do you want to import the JSON file and replace the current options?
+04_MsgDefaultsConfirm=Do you want to restore the default video options?
+04_MsgConfirmTitle=Confirm
+04_JsonFilter=JSON files (*.json)|*.json
+04_ValueNotInList=The FILES have a value that is not in the list for '{0}': {1}. It was added so it is kept when you save.
+
+# --- Bezel Manager (05_) ---
+05_Title=MPV-SW-Capture - Bezel Manager
+05_List=Saved Bezels
+05_ListHint=Manage multiple Bezels using Mouse/Keyboard and the buttons below.
+05_Editor=Bezel editor
+05_Name=Display name
+05_Png=PNG file
+05_Browse=Browse PNG...
+05_Copy=Copy PNG to root bezels folder
+05_EnableBezel=Enable Bezel
+05_Group=Group
+05_Preset=Preset coords
+05_X=X
+05_Y=Y
+05_W=Width
+05_H=Height
+05_Add=Add new
+05_Update=Update selected
+05_Delete=Delete selected
+05_Clear=Clear form
+05_RestoreBase=Delete Bezels in menu
+05_Apply=Apply to menu.conf
+05_Reload=Reload list
+05_Import=Import other user-bezels.json
+05_EnableSelected=Enable selected
+05_DisableSelected=Disable selected
+05_CheckPngs=Check PNGs
+05_DeleteSelected=Delete selected
+05_PresetGroup=Group preset
+05_PresetCustom=Custom / Manual
+05_StatusReady=Ready.
+05_NoName=(no name)
+05_NoPng=(no png)
+05_RestoreTitle=MPV-SW-Capture - Bezel Manager
+05_LanguageWriteFailed=Could not save the language file.
+05_AppTitle=Bezel Manager
+05_HeaderSub=Add and manage custom Bezels for the MPV-SW-Capture menu.
+05_StateEnabled=Enabled
+05_StateDisabled=Disabled
+
+# --- Messages (05_) ---
+05_MsgName=Please enter a Bezel name.
+05_MsgNums=X, Y, Width and Height must be valid integers.
+05_MsgMenu=menu.conf not found in root folder.
+05_MsgSelect=Please select a Bezel from the list first.
+05_MsgSelectEnable=You have to select a Bezel to enable it.
+05_MsgSelectDisable=You have to select a Bezel to disable it.
+05_MsgSelectDelete=To delete a Bezel, select one from the list.
+05_MsgConfirmDelete=Delete selected Bezel?
+05_MsgConfirmDeleteMulti=Are you sure you want to delete the selected Bezels?
+05_MsgConfirmTitle=Confirm
+05_MsgConfirmDeleteTitle=Confirm delete
+05_MsgDeleted=Bezel deleted.
+05_MsgDeletedMulti=Selected Bezels deleted.
+05_MsgLoad=Data reloaded.
+05_MsgImportInvalid=Invalid user-bezels.json: missing bezels array.
+05_MsgImportDisabled=Imported Bezels disabled by default.
+05_MsgPngCheckOk=PNG check complete. All PNGs found.
+05_MsgPngMissing=WARNING: missing PNG file: 
+05_MsgRestoreBaseDone=All BID Bezels and PERSONAL menu entries were removed from menu.conf.
+05_MsgApplied=menu.conf updated successfully.
+05_MsgNoBezels=No Bezels saved. PERSONAL block removed if present.
+05_MsgCopied=PNG copied to: 
+05_MsgAdded=Bezel added.
+05_MsgUpdated=Bezel updated.
+05_MsgEnabledMulti=Selected Bezels enabled.
+05_MsgDisabledMulti=Selected Bezels disabled.
+05_MsgSectionBezelsMissing=BEZELS section was not found.
+05_MsgClearLineMissing=Clear Bezels / Borrar Marcos line was not found.
+05_OpenFilter=PNG files (*.png)|*.png
+05_JsonFilter=JSON files (*.json)|*.json
+05_MsgNameInvalid=The name must not contain quotes, tabs or line breaks.
+05_MsgDataCorrupt=The bezel list (user-bezels.json) could not be read.`r`n`r`nA backup was saved as:`r`n{0}`r`n`r`nReason: {1}`r`n`r`nA new empty list will be use
+
+# --- Groups (05_) ---
+05_GroupPERSONAL=Custom / Manual (Personal)
+05_GroupNES=NES (Famicom)
+05_GroupSNES=SNES / GEN (Megadrive)
+05_GroupGB=GB / GBC
+05_GroupGBA=GBA
+05_GroupN64=N64 / GC
+
+# --- FFPlay Stream Helper (06_) ---
+06_Title=MPV-SW-Capture - FFPlay Stream Helper
+06_AppTitle=FFPlay Stream Helper
+06_HeaderSub=OBS Streaming Setup  -  One-click integration for MPV-SW-Capture
+06_HeaderNote=This tool downloads win-capture-audio and configures OBS automatically.
+06_LangLabel=GUI Language:
+06_S1Title=[OBS] INSTALLATION
+06_S1Desc=Select your OBS folder or download the latest installer.
+06_S1Status=Status:
+06_S1StatusFound=Found
+06_S1StatusNotFound=Not found
+06_S1BrowseBtn=Browse OBS Folder
+06_S1DownloadBtn=Download OBS Installer
+06_S1DownloadPortableBtn=Download Portable OBS
+06_S1ArchLabel=Portable Architecture:
+06_S1OpenBtn=Open OBS
+06_S1PathLabel=OBS Path:
+06_S1ModeLabel=Mode:
+06_S1ModeChoice=Choose OBS Mode:
+06_S1ModeInstalled=Installed
+06_S1ModePortable=Portable
+06_S2Title=[OBS] win-capture-audio PLUGIN
+06_S2Desc=Downloads and installs the plugin for OBS (bozbez/win-capture-audio).
+06_S2Status=Status:
+06_S2DetectBtn=Check Plugin
+06_S2InstallBtn=Install Plugin
+06_S2UninstallBtn=Uninstall Plugin
+06_S2ManualBtn=Manual Download
+06_S2OSDTitle=[MPV-SW-Capture] AUTOSTART HIDE OSD MESSAGES (Streamer Mode)
+06_S2OSDDesc=This mode hides all messages that appear in the window when using options.
+06_S2OSDStatus=Status:
+06_S2OSDEnabled=Enabled
+06_S2OSDDisabled=Disabled
+06_S2OSDCheckBtn=Check Status
+06_S2OSDActivateBtn=Activate Option
+06_S2OSDDeactivateBtn=Deactivate Option
+06_S2OSDLogCheck=[OSD] Checking status...
+06_S2OSDLogEnabled=[OSD] Streamer Mode is enabled (osd-duration=0).
+06_S2OSDLogDisabled=[OSD] Streamer Mode is disabled (osd-duration=1000).
+06_S2OSDLogActivated=[OSD] Streamer Mode activated.
+06_S2OSDLogDeactivated=[OSD] Streamer Mode deactivated.
+06_S2OSDLogError=[OSD] Error: {0}
+06_S2AudioNoticeFfplay=FFPLAY: this tool ONLY makes ffplay.exe compatible with OBS. WASAPI does NOT need it.
+06_S2AudioNoticeWasapi=WASAPI: this tool is NOT needed. OBS captures audio natively.
+06_S2AudioSwitchBtn=Switch to FFPLAY mode
+06_S2AudioSwitchConfirm=Change the audio mode to FFPLAY?`n`nYou must restart MPV-SW-Capture for the change to take effect.
+06_S2AudioSwitchDone=Audio mode switched to FFPLAY. Restart MPV-SW-Capture to apply.
+06_S2AudioSwitchErr=Could not switch audio mode: {0}
+06_S3Title=[OBS] SCENE CONFIGURATION
+06_S3Desc=OPTIONAL: Install scene collection or add sources to existing scene automatically.
+06_S3Note=NOTE: If you already configured it. It's recommended to make a backup before doing anything.
+06_S3Note2=If you prefer, you can manually add scenes in OBS.
+06_S3Status=Status:
+06_S3SceneLbl=Target Scene Collection:
+06_S3BtnNew=Install New Scene Collection
+06_S3BtnAdd=Add Sources to Selected Collection
+06_S3BtnBackup=BACKUP Current OBS Scene Configuration
+06_S3BtnRestore=RESTORE OBS Configuration
+06_ActionsTitle=ACTIONS
+06_StatusReady=Ready.
+06_StatusDone=Done!
+06_StatusChecking=Checking...
+06_StatusDownload=Downloading...
+06_LogReady=FFPlay Stream Helper ready.
+06_LogDetecting=[OBS] Detecting installation...
+06_LogFound=[OBS] Found at: {0}
+06_LogFoundPortable=[OBS] Found portable at: {0}
+06_LogNotFound=[OBS] Not found in standard locations.
+06_LogDL=[OBS] Downloading installer...
+06_LogDLOK=[OBS] Download complete: {0}
+06_LogDLCancel=[OBS] Download cancelled.
+06_LogPluginChk=[Plugin] Checking win-capture-audio...
+06_LogPluginFound=[Plugin] Already installed.
+06_LogPluginNotFound=[Plugin] Not installed.
+06_LogPluginDL=[Plugin] Downloading latest release...
+06_LogPluginExtract=[Plugin] Extracting to OBS root...
+06_LogPluginOK=[Plugin] Installed successfully.
+06_LogPluginErr=[Plugin] Error: {0}
+06_LogPluginUninstalled=[Plugin] Uninstalled successfully.
+06_LogPluginUninstallErr=[Plugin] Uninstall error: {0}
+06_LogSceneStart=[Scene] Configuring OBS scene...
+06_LogSceneOpen=[Scene] OBS is running. Please close it to proceed.
+06_LogSceneBackup=[Scene] Backup created: {0}
+06_LogSceneAdd=[Scene] Sources added to scene collection '{0}'.
+06_LogSceneErr=[Scene] Error: {0}
+06_LogBackupStart=[Backup] Creating backup of OBS configuration...
+06_LogBackupOK=[Backup] Backup created: {0}
+06_LogBackupErr=[Backup] Error: {0}
+06_LogRestoreStart=[Restore] Restoring OBS configuration from: {0}
+06_LogRestoreOK=[Restore] Restore completed successfully.
+06_LogRestoreErr=[Restore] Error: {0}
+06_LogSceneNoCollections=[Scene] No scene collections found.
+06_LogSceneLoaded=[Scene] Loaded {0} scene collection(s).
+06_LogSceneInstalled=[Scene] Scene collection installed successfully.
+06_LogSceneNoAutoSelect=[Scene] The scene file was created, but OBS may not select it automatically (global.ini was not updated).
+06_LogAudioModeFfplay=[Audio] Current audio mode: FFPLAY (compatible).
+06_LogAudioModeWasapi=[Audio] Current audio mode: WASAPI (NOT compatible with this tool).
+06_ConfirmCloseOBS=OBS Studio is currently running.`n`nPlease close OBS before continuing, as the configuration files need to be updated.
+06_ConfirmTitle=FFPlay Stream Helper
+06_ConfirmUninstallPlugin=Are you sure you want to uninstall the win-capture-audio plugin?`n`nThis will remove all plugin files from OBS.
+06_ConfirmRestore=Are you sure you want to restore OBS configuration from the selected backup?`n`nThis will overwrite all current scene collections and settings.`n`nIt's recommended to create a backup before restoring.
+06_MsgAdminRequired=OBS is installed in a protected folder.{0}{0}To install the plugin, you need to run this program as Administrator.{0}{0}Please close and restart with Administrator rights.
+06_MsgAdminTitle=Administrator Rights Required
+
+# --- Log: OBS init/mode (ACTIONS) ---
+06_LogOBSNoPath=[OBS] No OBS path found. Please use 'Browse OBS Folder' to select your OBS installation.
+06_LogOBSLoadedPath=[OBS] Loaded saved path: {0}
+06_LogOBSNoInstalledPath=[OBS] No saved Installed path.
+06_LogOBSNoPortablePath=[OBS] No saved Portable path.
+
+# --- Log: OBS actions ---
+06_LogOBSManualSelection=[OBS] Manual selection: {0}
+06_LogOBSInvalidFolder=[OBS] Invalid folder. 'bin\64bit\obs64.exe' not found.
+06_LogOBSOpened=[OBS] Opened OBS with WorkingDir: {0}
+06_LogOBSCouldNotOpen=[OBS] Could not open OBS: {0}
+06_LogOBSExeNotFound=[OBS] OBS executable was not found.
+06_LogOBSCouldNotFetchRelease=Could not fetch OBS latest release.
+06_LogOBSNoInstallerAsset=No installer asset found.
+
+# --- Log: Portable OBS ---
+06_LogOBSArchSelected=[OBS] Architecture selected: {0}
+06_LogOBSInstallingPortable=[OBS] Installing Portable OBS ({0}) to: {1}
+06_LogOBSNoZipForArch=[OBS] No .zip asset found for {0}.
+06_LogOBSDownloadingAsset=[OBS] Downloading: {0}
+06_LogOBSDownloadedEmpty=[OBS] Downloaded file is empty.
+06_LogOBSExtractingZip=[OBS] Extracting ZIP to {0}
+06_LogOBSPortableInstalled=[OBS] Portable OBS ({0}) installed successfully.
+06_LogOBSExeNotFoundManual=[OBS] obs64.exe not found. Locate manually.
+06_LogOBSPortableError=[OBS] Error during portable installation: {0}
+06_LogOBSPortableCancelled=[OBS] Portable installation cancelled.
+
+# --- Log: Plugin / Uninstall ---
+06_LogPluginNoOBSRoot=[Plugin] No OBS root detected. Please select OBS folder first.
+06_LogPluginOBSNotFound=[Plugin] OBS not found. Please select OBS folder first.
+06_LogUninstallOBSNotFound=[Uninstall] OBS not found. Please select OBS folder first.
+06_LogPluginInstallAbortedAdmin=[Plugin] Installation aborted: Administrator rights required.
+06_LogPluginUninstallAbortedAdmin=[Plugin] Uninstallation aborted: Administrator rights required.
+06_LogPluginOpeningPage=[Plugin] Opening manual download page: {0}
+06_LogPluginCouldNotOpenBrowser=[Plugin] Could not open browser: {0}
+
+# --- Log: Scene / Backup / Restore handlers ---
+06_LogNewOBSNotFound=[New] OBS not found.
+06_LogAddOBSNotFound=[Add] OBS not found.
+06_LogBackupOBSNotFound=[Backup] OBS not found.
+06_LogRestoreOBSNotFound=[Restore] OBS not found.
+06_LogAddNoCollectionSelected=[Add] No scene collection selected.
+06_LogNewInstalling=[New] Installing...
+06_LogAddAdding=[Add] Adding sources...
+06_LogBackupCreating=[Backup] Creating backup...
+06_LogRestoreRestoring=[Restore] Restoring...
+06_LogNewDone=[New] Done!
+06_LogAddDone=[Add] Done!
+
+# --- MessageBoxes ---
+06_MsgInvalidOBSFolder=The selected folder does not contain 'bin\64bit\obs64.exe'.
+06_MsgInvalidOBSFolderTitle=Invalid OBS Folder
+06_MsgOBSOpenFailed=Could not open OBS automatically.`n`nPlease open OBS manually from:`n{0}
+06_MsgOBSNotFoundDialog=OBS was not found. Please use 'Browse OBS Folder' to select the OBS installation folder.
+06_MsgOBSNotFoundSimple=OBS not found. Please click 'Browse OBS Folder'.
+06_MsgCouldNotOpenBrowser=Could not open browser.`n`nPlease visit: {0}
+06_MsgSceneInstalled=Scene collection '{0}' installed successfully!`n`nIMPORTANT: To see this new collection in OBS, you must close and reopen OBS.`n`nThe FFPlay Stream Helper will show it in the list immediately.
+06_MsgSourcesAdded=Sources added successfully to collection '{0}'!`n`n- MPV-SW-Window (Window Capture, DXGI)`n- MPV-SW-Audio (win-capture-audio, ffplay.exe)`n`nYour existing scene configuration was preserved.
+06_MsgBackupCreated=Backup created successfully!`n`nFile: {0}`n`nYou can restore it using the 'RESTORE' button.
+06_MsgRestoreSuccess=OBS configuration restored successfully!`n`nPlease restart OBS to see the changes.
+06_MsgErrorTitle=Error
+06_MsgSuccessTitle=Success
+
+# ===== 07 - Launcher_MSCGUI.ps1 =====
+
+07_WindowTitle=MPV-SW-Capture: Launcher
+07_AppTitle=Launcher
+07_Subtitle=Open the installer, the setup and every external tool from one place.
+07_SecSetup=INSTALL & SETUP
+07_SecTools=EXTERNAL TOOLS
+07_CloseAfter=Close this launcher after opening a tool
+07_StatusReady=Ready.
+07_Opened=Opened: {0}
+07_ScriptNotFound=File not found: {0}
+07_NotFoundShort=Not found
+07_LaunchFailed=Could not open {0}: {1}
+07_LanguageWriteFailed=Could not save the language.
+07_SettingsWriteFailed=Could not save the setting.

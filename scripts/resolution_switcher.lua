@@ -125,10 +125,10 @@ end
 -- automatically to the CPU filter.
 --
 -- The menu button (script-message "toggle-scale-gpu") changes the mode and saves
--- the choice in scale_gpu.txt. SCALE_USE_GPU is only the initial value before 
--- a saved choice exists.
+-- the choice in data/menu/msc_scale_mode.txt. SCALE_USE_GPU is only the initial
+-- value before a saved choice exists.
 
-local SCALE_USE_GPU = false
+local SCALE_USE_GPU = false   -- default: CPU (GPU is opt-in)
 
 local gpu_active = false   -- shader currently controls the input resolution
 local gpu_target = nil     -- { w = ..., h = ... }
@@ -178,33 +178,16 @@ local function ensure_dir(dir)
     return dirs_ready[dir]
 end
 
--- Saved choice (same settings module used by the menu).
+-- Saved choice: data/menu/msc_scale_mode.txt ("yes" = GPU, anything else = CPU).
 local scale_gpu_enabled = SCALE_USE_GPU
-local scale_settings = nil
-do
-    local okm, st = pcall(dofile, config_root() .. "/data/modules/msc_settings.lua")
-    if okm and type(st) == "table" and type(st.read) == "function" then
-        scale_settings = st
-        local v = st.read("scale_gpu.txt")
-        if v ~= nil then
-            scale_gpu_enabled = (v:match("^%s*(.-)%s*$") == "yes")
-        end
-    end
-end
-
--- Own backup file (data/menu/msc_scale_mode.txt): so the choice is remembered
--- even if the settings module doesn't have "write". If the module has a saved
--- value, that one takes precedence. The previous path (data/) is also read and migrated.
 local mode_dir      = config_root() .. "/data/menu"
 local mode_file     = mode_dir .. "/msc_scale_mode.txt"
-local mode_file_old = config_root() .. "/data/msc_scale_mode.txt"
 do
-    local f = io.open(mode_file, "rb") or io.open(mode_file_old, "rb")
+    local f = io.open(mode_file, "rb")
     if f then
         local v = f:read("*a") or ""
         f:close()
-        local from_module = scale_settings and scale_settings.read("scale_gpu.txt") ~= nil
-        if not from_module and v ~= "" then
+        if v ~= "" then
             scale_gpu_enabled = (v:match("^%s*(.-)%s*$") == "yes")
         end
     end
@@ -213,15 +196,11 @@ mp.set_property("user-data/scale_gpu", scale_gpu_enabled and "yes" or "no")
 
 local function save_scale_mode()
     local value = scale_gpu_enabled and "yes" or "no"
-    if scale_settings and type(scale_settings.write) == "function" then
-        pcall(scale_settings.write, "scale_gpu.txt", value)
-    end
     if ensure_dir(mode_dir) then
         local f = io.open(mode_file, "wb")
         if f then
             f:write(value)
             f:close()
-            os.remove(mode_file_old)  -- already migrated
         end
     end
 end
@@ -438,9 +417,15 @@ end)
 -- nil is ignored (signal lost / reconnecting) to avoid flipping the shader around
 -- while the capture restarts.
 local apply_res  -- defined below
+local applied_native_w, applied_native_h = nil, nil   -- native size the last apply_res() was based on
 
 local function on_native_size_changed(_, value)
     if value == nil or not last_res then return end
+    -- At startup apply_res() already ran with the usual 1920x1080 guess. When the first frame
+    -- confirms that size there is nothing to redo (no new shader, no new window fit).
+    local cw = mp.get_property_number("video-params/w") or 1920
+    local ch = mp.get_property_number("video-params/h") or 1080
+    if cw == applied_native_w and ch == applied_native_h then return end
     apply_res(last_res.w, last_res.h)
 end
 mp.observe_property("video-params/w", "number", on_native_size_changed)
@@ -460,6 +445,9 @@ local fit_pending = false    -- there's a fit waiting for the video to stabilize
 local fit_timer = nil
 local ignore_until = 0       -- ignores window-scale changes not from the user
 local fit_deferred = false   -- a fit was skipped because we were in fullscreen; redo it on exit
+local fit_suppressed = false -- screenshot in progress: the window must not be resized
+local fit_quick = false      -- restoring the saved resolution: first window fit uses a short wait
+local schedule_fit           -- defined below
 
 -- How much mpv measures the video relative to the chosen resolution (1 if no shader).
 local function window_factor()
@@ -498,6 +486,9 @@ end
 
 local function fit_window()
     fit_pending = false
+    if fit_suppressed then return end
+    local was_quick = fit_quick
+    fit_quick = false
     -- Setting window-scale while in fullscreen changes the size mpv restores on exit,
     -- so it waits until fullscreen is left (see the "fullscreen" observer below).
     if mp.get_property_bool("fullscreen") then
@@ -512,12 +503,16 @@ local function fit_window()
         mp.set_property_number("window-scale", target)
     end
     publish_window_rel()
+    msg.info(string.format("[resolution_switcher] t=%.2f window fit (quick=%s)", mp.get_time(), tostring(was_quick)))
+    -- The quick fit may run before the video settles: one normal check afterwards
+    -- (it changes nothing if the size is already right).
+    if was_quick then schedule_fit() end
 end
 
-local function schedule_fit()
+function schedule_fit()
     fit_pending = true
     if fit_timer then fit_timer:kill() end
-    fit_timer = mp.add_timeout(0.5, fit_window)
+    fit_timer = mp.add_timeout(fit_quick and 0.15 or 0.5, fit_window)
 end
 
 -- Each video reconfiguration restarts the wait (nso_retro may reapply filters).
@@ -617,6 +612,10 @@ function apply_res(w, h)
     -- native resolution still go through the CPU filter: the frame is already 
     -- smaller, there's no real GPU saving, and the change is noticeable as usual.
     local native_w = mp.get_property_number("video-params/w") or 1920
+    applied_native_w = native_w
+    applied_native_h = mp.get_property_number("video-params/h") or 1080
+    msg.info(string.format("[resolution_switcher] t=%.2f apply_res %dx%d (native %dx%d)",
+        mp.get_time(), w, h, applied_native_w, applied_native_h))
     if gpu_scale_allowed() and w > native_w and apply_gpu_scale(w, h) then
         -- The shader does the work: no CPU scaling filter in the chain.
         clean_scale()
@@ -658,6 +657,8 @@ local function change_res(w, h, osd_key, silent)
         osd.show(osd_key, 2)
     end
 
+    -- Restoring the saved resolution at startup: fit the window sooner.
+    if silent then fit_quick = true end
     apply_res(w, h)
 
     -- Notifies nso_retro.lua to recalculate bezels and crops
@@ -725,6 +726,107 @@ end
 
 mp.register_script_message("toggle-scale-gpu", set_scale_mode)
 mp.add_key_binding(nil, "toggle-scale-gpu", function() set_scale_mode() end)
+
+-- Screenshot that respects the chosen resolution.
+-- CPU filter: mpv already sees the enlarged video, so a normal "screenshot" saves it at that size.
+-- GPU shader: mpv only sees the native frame (the shader enlarges it while drawing), and both
+-- "screenshot" and "screenshot window" save the native size. So while the shader is active the
+-- CPU scaler is used for a moment: switch to CPU, wait for a frame, take the screenshot, go back.
+-- During that moment the window is NOT resized (auto-window-resize = no, and our own window fit
+-- is paused), so the user does not see the window growing and shrinking.
+-- Menu / input.conf:  script-message msc-screenshot
+local shot_busy = false
+
+local SHOT_EXT = { jpg = ".jpg", jpeg = ".jpg", png = ".png", webp = ".webp", jxl = ".jxl", avif = ".avif" }
+
+-- Names of the image files in the screenshot folder (nil if the folder can't be read).
+local function list_screenshots()
+    local dir = mp.get_property("screenshot-directory") or ""
+    if dir ~= "" then
+        local okp, p = pcall(mp.command_native, { "expand-path", dir })
+        if okp and type(p) == "string" and p ~= "" then dir = p end
+    else
+        dir = utils.getcwd()
+    end
+    if not dir or dir == "" then return nil end
+    local files = utils.readdir(dir, "files")
+    if not files then return nil end
+    local ext = SHOT_EXT[(mp.get_property("screenshot-format") or "jpg"):lower()] or ".jpg"
+    local set = {}
+    for _, name in ipairs(files) do
+        if name:lower():sub(-#ext) == ext then set[name] = true end
+    end
+    return set
+end
+
+-- Takes the screenshot and shows "Screenshot saved (1440p): file.jpg" (translated).
+local function take_screenshot()
+    local before = list_screenshots()
+    local res, err = mp.command_native({ "screenshot" })
+    if err then
+        msg.warn("[resolution_switcher] screenshot failed: " .. tostring(err))
+        osd_fmt("res_shot_error", 4, tostring(err))
+        return
+    end
+
+    local h = mp.get_property_number("video-out-params/h")
+    local label = h and string.format("%dp", math.floor(h)) or "?"
+
+    -- File name: from the command result if mpv gives it, otherwise the file that appeared
+    -- in the screenshot folder. Short wait so the file is on disk.
+    local name = nil
+    if type(res) == "table" and type(res.filename) == "string" then
+        name = res.filename:match("[^/\\]+$")
+    end
+    mp.add_timeout(0.2, function()
+        if not name and before then
+            local after = list_screenshots()
+            if after then
+                for n in pairs(after) do
+                    if not before[n] and (not name or n > name) then name = n end
+                end
+            end
+        end
+        if name then
+            osd_fmt("res_shot_ok", 3, label, name)
+        else
+            osd_fmt("res_shot_ok_nofile", 3, label)
+        end
+    end)
+end
+
+mp.register_script_message("msc-screenshot", function()
+    msg.info("[resolution_switcher] msc-screenshot: gpu_active=" .. tostring(gpu_active))
+    if shot_busy then return end
+    if not (gpu_active and last_res) then
+        take_screenshot()
+        return
+    end
+    shot_busy = true
+    local w, h = last_res.w, last_res.h
+
+    -- Keep the window as it is while the video size changes underneath it.
+    local old_auto = mp.get_property("auto-window-resize")   -- nil if this mpv has no such option
+    if old_auto ~= nil then pcall(mp.set_property, "auto-window-resize", "no") end
+    fit_suppressed = true
+    ignore_until = mp.get_time() + 4
+
+    scale_gpu_enabled = false          -- temporary: apply_res() now uses the CPU filter
+    apply_res(w, h)
+    mp.add_timeout(0.5, function()
+        take_screenshot()
+        scale_gpu_enabled = true       -- back to the GPU shader
+        apply_res(w, h)
+        -- Let the video reconfigure, then give window control back.
+        mp.add_timeout(1.0, function()
+            if old_auto ~= nil then pcall(mp.set_property, "auto-window-resize", old_auto) end
+            fit_suppressed = false
+            fit_pending = false
+            ignore_until = mp.get_time() + 1.5
+            shot_busy = false
+        end)
+    end)
+end)
 
 -- MPV messages about shaders / errors, to know why a shader isn't running.
 -- The last 150 are saved and go at the end of msc_debug_log.txt.

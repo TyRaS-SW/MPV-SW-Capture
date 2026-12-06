@@ -127,7 +127,7 @@ Stretch Window=ウィンドウを伸縮
 # ============================================================
 #  CAPTURE
 # ============================================================
-Take Screenshot=スクリーンショット
+Take Window Screenshot=ウィンドウのスクリーンショットを撮る
 Record Video=録画
 
 # ============================================================
@@ -166,6 +166,8 @@ Audio plugin:=オーディオプラグイン:
 #  OTHERS - TOOLS
 # ============================================================
 TOOLS=ツール
+Open Capture Card Check=キャプチャカードチェックを開く
+Open Capture Rescue=キャプチャーカード・レスキューを開く
 Open Bezel Manager=ベゼルマネージャーを開く
 Open Video Manager=ビデオマネージャーを開く
 Open FFPlay Stream Helper=FFPlay ストリームヘルパーを開く
@@ -207,3 +209,28 @@ OSD Hidden Mode=OSD 非表示モード
 #  COMMANDS - URLs
 # ============================================================
 https://tyras-sw.github.io/MPV-SW-Capture/=https://tyras-sw.github.io/MPV-SW-Capture/?lang=jp
+
+# ============================================================
+#  MENU OPTIONS
+# ============================================================
+MENU OPTIONS=メニューオプション
+THEMES=テーマ
+Default Theme=デフォルトテーマ
+Slate blue, coral accent=スレートブルー（青灰色）、コーラル（珊瑚色）のアクセント
+Midnight=ミッドナイト
+OLED blue-black, violet accent=OLEDブルーブラック、バイオレット（紫色）のアクセント
+Cyberpunk=サイバーパンク
+Neon magenta, cyan and lime=ネオンマゼンタ、シアン、ライムグリーン
+Retro=レトロ
+Soft green terminal, muted amber=ソフトグリーンのターミナル風、落ち着いたアンバー（琥珀色）
+Smart TV=スマートTV
+Charcoal with TV-style blue focus=チャコールグレー、TV風のブルーのフォーカス表示
+Light=ライト
+Mid gray, dark text, rose accent=ミディアムグレー、濃い色のテキスト、ローズ（薔薇色）のアクセント
+Christmas=クリスマス
+Santa red, tree green and gold=サンタレッド、ツリーグリーン、ゴールド
+Halloween=ハロウィン
+Pumpkin orange, black and slime green=パンプキンオレンジ、ブラック、スライムグリーン
+New Year=ニューイヤー
+Black tie: gold, silver and champagne=ブラックタイ：ゴールド、シルバー、シャンパンゴールド
+Disable Date Themes=日付連動テーマを無効にする

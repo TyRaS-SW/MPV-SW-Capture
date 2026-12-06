@@ -1,263 +1,285 @@
 # Video_MSCGUI.ps1 - By TyRaS-SW
-# GUI Tool for Advanced Video Configurations
-# EN/ES GUI - PowerShell 5+ (Windows 10/11)
+# Video Options Manager for MPV-SW-Capture. Edits:
+#   - the mpv launch line and capture_fps in data\MPV-SW-Capture.bat
+#   - the scaling mode (CPU / GPU) in data\menu\msc_scale_mode.txt
+# Custom presets: tools\user\user-video_options.json
+# PowerShell 5+ / Windows 10-11. Translations: EXTAPP_<lang>.dat (keys "04_")
 
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-[System.Windows.Forms.Application]::EnableVisualStyles()
-[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+# WPF needs an STA thread: relaunch in STA if the host started us in MTA
+$script:StaError = $null
+if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    if ($PSCommandPath) {
+        try {
+            $relaunch = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "' + $PSCommandPath + '"'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $relaunch -ErrorAction Stop
+            exit
+        } catch {
+            $script:StaError = $_.Exception.Message
+        }
+    } else {
+        $script:StaError = 'The script path is unknown.'
+    }
+}
+
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+
+# WPF cannot run outside an STA thread: say why instead of failing later with an obscure error
+if ($script:StaError) {
+    [System.Windows.MessageBox]::Show(
+        "Could not restart in STA mode (required by WPF):`r`n" + $script:StaError,
+        "Video Options", 'OK', 'Error') | Out-Null
+    exit 1
+}
 
 # ============================================================
-#  APPMODELID (Taskbar Icon Grouping)
+#  APP MODEL ID (taskbar icon grouping)
 # ============================================================
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-
-public static class TaskbarAppId {
+public static class VideoManagerAppId {
     [DllImport("shell32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 }
 "@
-
-$script:AppUserModelID = "TyRaS.MPVSWCapture.VideoManager"
-try {
-    [TaskbarAppId]::SetCurrentProcessExplicitAppUserModelID($script:AppUserModelID) | Out-Null
-} catch {}
+try { [VideoManagerAppId]::SetCurrentProcessExplicitAppUserModelID("TyRaS.MPVSWCapture.VideoManager") | Out-Null } catch {}
 
 # ============================================================
-#  PATH DETECTION
+#  ENCODINGS
+# ============================================================
+# Every file is written without BOM.
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+# ============================================================
+#  PATHS
 # ============================================================
 function Get-ScriptDir {
-    try { if ($PSCommandPath) { return (Split-Path -Parent $PSCommandPath) } } catch {}
-    try { if ($MyInvocation -and $MyInvocation.MyCommand -and $MyInvocation.MyCommand.Path) { return (Split-Path -Parent $MyInvocation.MyCommand.Path) } } catch {}
+    if ($PSCommandPath) { return (Split-Path -Parent $PSCommandPath) }
     return (Get-Location).Path
 }
 
 function Get-RootDir {
     $scriptDir = Get-ScriptDir
     if ((Split-Path $scriptDir -Leaf) -eq 'script' -and (Split-Path (Split-Path $scriptDir -Parent) -Leaf) -eq 'data') {
-        $root = Split-Path -Parent (Split-Path -Parent $scriptDir)
-        return $root
+        return Split-Path -Parent (Split-Path -Parent $scriptDir)
+    }
+    if ((Split-Path $scriptDir -Leaf) -eq 'tools') {
+        return Split-Path -Parent $scriptDir
     }
     return $scriptDir
 }
 
-# --- Determine paths ---
-$script:RootDir = Get-RootDir
-$script:ScriptDir = Get-ScriptDir
-$script:ToolsDir = Join-Path $script:RootDir "tools"
-$script:BatPath = Join-Path $script:RootDir "data\MPV-SW-Capture.bat"
-$script:JsonPath = Join-Path $script:ToolsDir "user-video_options.json"
+$script:RootDir      = Get-RootDir
+$script:DataDir      = Join-Path $script:RootDir "data"
+$script:UserDir      = Join-Path $script:RootDir "tools\user"
+$script:BatPath      = Join-Path $script:DataDir "MPV-SW-Capture.bat"
+$script:JsonPath     = Join-Path $script:UserDir "user-video_options.json"
+$script:ScaleModeTxt = Join-Path $script:DataDir "menu\msc_scale_mode.txt"
 
 # ============================================================
-#  LANGUAGE PERSISTENCE
+#  LANGUAGE (same system as CaptureRescue / StreamMenu)
+#    active language : data\lang\OSDLang.dat        (shared with the OSD / StreamMenu)
+#    language list   : data\lang\language_list.dat
+#    texts           : data\lang\EXTAPP_<lang>.dat  (key=value, UTF-8, falls back to "en")
+#    This app uses keys prefixed "04_"; "shared_*" keys can be used for texts
+#    that are common to several programs.
 # ============================================================
-$script:LangFilePath = Join-Path $script:RootDir "data\script\GUILang.dat"
+$script:LangDir      = Join-Path $script:RootDir "data\lang"
+$script:OSDLangFile  = Join-Path $script:LangDir "OSDLang.dat"
+$script:LangListFile = Join-Path $script:LangDir "language_list.dat"
+$script:LangPrefix   = "EXTAPP"
 
-function Load-GUILanguage {
-    if (Test-Path $script:LangFilePath) {
+function Get-CurrentLanguage {
+    if (-not (Test-Path $script:OSDLangFile)) { return "en" }
+    try {
+        $content = [System.IO.File]::ReadAllText($script:OSDLangFile, [System.Text.Encoding]::UTF8)
+        $content = $content.Trim().TrimStart([char]0xFEFF)
+        if ($content -eq "") { return "en" }
+        return $content
+    } catch { return "en" }
+}
+
+function Set-CurrentLanguage {
+    param([string]$Lang)
+    try {
+        if (-not (Test-Path $script:LangDir)) { New-Item -ItemType Directory -Path $script:LangDir -Force | Out-Null }
+        [System.IO.File]::WriteAllText($script:OSDLangFile, $Lang, $script:Utf8NoBom)
+        return $true
+    } catch { return $false }
+}
+
+function Get-AvailableLanguages {
+    $defaults = @("en")
+    if (-not (Test-Path $script:LangListFile)) { return $defaults }
+    $langs = @()
+    try {
+        foreach ($line in [System.IO.File]::ReadAllLines($script:LangListFile, [System.Text.Encoding]::UTF8)) {
+            $clean = $line.Trim().TrimStart([char]0xFEFF)
+            if ($clean -ne "" -and -not $clean.StartsWith("#")) { $langs += $clean }
+        }
+    } catch { }
+    if ($langs.Count -eq 0) { return $defaults }
+    return $langs
+}
+
+$script:LangDict = @{}
+$script:CurrentLang = "en"
+
+function Load-LangDict {
+    param([string]$Lang)
+    $script:LangDict = @{}
+    foreach ($l in @($Lang, "en")) {
+        $file = Join-Path $script:LangDir ($script:LangPrefix + "_" + $l + ".dat")
+        if (-not (Test-Path $file)) { continue }
         try {
-            $content = Get-Content $script:LangFilePath -Encoding UTF8 -Raw
-            $content = $content.Trim().ToUpper()
-            if ($content -eq "EN" -or $content -eq "ES") { return $content }
-        } catch {}
+            $content = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+            foreach ($line in ($content -split "`r?`n")) {
+                $line = $line.Trim().TrimStart([char]0xFEFF)
+                if ($line -eq "" -or $line.StartsWith("#")) { continue }
+                $eq = $line.IndexOf("=")
+                if ($eq -lt 1) { continue }
+                $k = $line.Substring(0, $eq).Trim()
+                $v = $line.Substring($eq + 1).Trim()
+                if (-not $script:LangDict.ContainsKey($k)) { $script:LangDict[$k] = $v }
+            }
+        } catch { }
     }
-    Save-GUILanguage "EN"
-    return "EN"
 }
 
-function Save-GUILanguage([string]$lang) {
-    $dir = Split-Path -Parent $script:LangFilePath
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $content = if ($lang -eq "EN") { "en" } else { "es" }
-    [System.IO.File]::WriteAllText($script:LangFilePath, $content, [System.Text.Encoding]::UTF8)
+# Resolve a translation key.
+# Keys used by this app are stored as "04_<Key>"; "shared_<Key>" is also accepted for
+# texts moved to the shared block. If nothing matches, the raw key is returned so the
+# UI still shows something instead of an empty string.
+function T {
+    param([string]$Key)
+    if ($script:LangDict.ContainsKey($Key)) { return $script:LangDict[$Key] }
+    if ($Key -match '^\d\d_(.+)$') {
+        $base = $Matches[1]
+        foreach ($k in @("shared_$base", "SHARED_$base", $base)) {
+            if ($script:LangDict.ContainsKey($k)) { return $script:LangDict[$k] }
+        }
+    }
+    return $Key
 }
 
-$script:CurrentLang = 'EN'
-$script:LogEntries = New-Object System.Collections.Generic.List[object]
+# Translated text with {0} {1} placeholders
+function TF([string]$Key, [object[]]$a) {
+    $fmt = T $Key
+    try { return [string]::Format($fmt, $a) } catch { return $fmt }
+}
 
-# Default mpv launch line. 
-# No pixel_format or vcodec set by default (FFmpeg negotiates automatically).
+# ============================================================
+#  BRUSHES, ICON AND UI PUMP (WPF)
+# ============================================================
+function New-Brush([string]$hex) {
+    $b = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
+    try { if ($b.CanFreeze) { $b.Freeze() } } catch {}
+    return $b
+}
+$script:SURFACE = New-Brush '#444448'
+$script:BORDER  = New-Brush '#5E5E66'
+$script:TEXT    = New-Brush '#EEEEF0'
+$script:MUTED   = New-Brush '#C6C6CC'
+$script:ACCENT2 = New-Brush '#48DB9B'
+$script:ACCENT3 = New-Brush '#F1A630'
+$script:SUCCESS = $script:ACCENT2
+$script:WARNING = $script:ACCENT3
+$script:ERROR_C = New-Brush '#F07A7A'
+
+# WPF equivalent of DoEvents
+function Pump-Ui {
+    try {
+        $frame = New-Object System.Windows.Threading.DispatcherFrame
+        [void][System.Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvoke(
+            'Background',
+            [System.Windows.Threading.DispatcherOperationCallback]{ param($f) $f.Continue = $false; return $null },
+            $frame)
+        [System.Windows.Threading.Dispatcher]::PushFrame($frame)
+    } catch {}
+}
+
+function Get-AppIcon {
+    $p = Join-Path $script:RootDir "data\icon\videomsc.ico"
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    try {
+        $stream = [System.IO.File]::OpenRead($p)
+        try {
+            $decoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder (
+                $stream,
+                [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,
+                [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+            )
+            $frames = @($decoder.Frames)
+            if ($frames.Count -eq 0) { return $null }
+            $best = $frames | Sort-Object { [math]::Abs($_.PixelWidth - 32) } | Select-Object -First 1
+            if ($best.CanFreeze) { $best.Freeze() }
+            return $best
+        } finally { $stream.Dispose() }
+    } catch { return $null }
+}
+
+# ============================================================
+#  OPTION DEFINITIONS
+#  Items: logical values ('__AUTO__' is shown as the translated "Auto").
+#  Default: the "safe" value written by Restore Defaults and highlighted in orange.
+#  Display (optional): short label shown in the chip instead of the raw value.
+#  Col: column of the window (L / R); cards are shown in the order listed here.
+# ============================================================
 $script:DefaultLine = 'start "" /b "%prog1_path%" --no-border --config-dir="%ROOT_DIR%" %capture_source% --profile=low-latency --demuxer-lavf-o="video_size=1920x1080%fps_opt%,rtbufsize=24M" --vd-lavc-threads=1 %timing_args% --demuxer-thread=no --vo=gpu-next --gpu-api=d3d11 --swapchain-depth=1 --hwdec=no --target-colorspace-hint=no --cursor-autohide=100 --window-scale=1.0 --osc=no --script-opts=msc_check_version_auto=0 %native_audio_args% --input-ipc-server=\\.\pipe\mpv-sw-capture-socket'
 
+$script:Opts = @(
+    @{ Key='rtbuf';          Col='L'; Label='04_Rtbuf';          Help='04_RtbufHelp';          Default='24M';       Items=@('16M','24M','32M','48M','64M','128M','256M') },
+    @{ Key='fps';            Col='L'; Label='04_Fps';            Help='04_FpsHelp';            Default='__AUTO__';  Items=@('__AUTO__','60','30','120') },
+    @{ Key='windowScale';    Col='L'; Label='04_WindowScale';    Help='04_WindowScaleHelp';    Default='1.0';       Items=@('0.5','0.75','1.0','1.25','2.0') },
+    @{ Key='vo';             Col='L'; Label='04_Vo';             Help='04_VoHelp';             Default='gpu-next';  Items=@('gpu-next','gpu') },
+    @{ Key='gpuApi';         Col='L'; Label='04_GpuApi';         Help='04_GpuApiHelp';         Default='d3d11';     Items=@('d3d11','vulkan','opengl','auto') },
+    @{ Key='scaleMode';      Col='L'; Label='04_ScaleMode';      Help='04_ScaleModeHelp';      Default='cpu';       Items=@('cpu','gpu'); Display=@{ 'cpu'='CPU'; 'gpu'='GPU' } },
+    @{ Key='videoSize';      Col='R'; Label='04_VideoSize';      Help='04_VideoSizeHelp';      Default='1920x1080'; Items=@('1280x720','1920x1080','2048x1152','2560x1440','3840x2160'); Display=@{ '1280x720'='720p'; '1920x1080'='1080p'; '2048x1152'='1152p'; '2560x1440'='1440p'; '3840x2160'='4K' } },
+    @{ Key='inputFormat';    Col='R'; Label='04_InputFormat';    Help='04_InputFormatHelp';    Default='auto';      Items=@('auto','mjpeg','yuyv422','nv12','i420','h264') },
+    @{ Key='threads';        Col='R'; Label='04_Threads';        Help='04_ThreadsHelp';        Default='1';         Items=@('1','0') },
+    @{ Key='hwdec';          Col='R'; Label='04_Hwdec';          Help='04_HwdecHelp';          Default='no';        Items=@('no','auto-safe','auto','yes') },
+    @{ Key='demuxerThread';  Col='R'; Label='04_DemuxerThread';  Help='04_DemuxerHelp';        Default='no';        Items=@('no','yes') },
+    @{ Key='swapchainDepth'; Col='R'; Label='04_SwapchainDepth'; Help='04_SwapchainDepthHelp'; Default='1';         Items=@('1','2','3') }
+)
+$script:DefaultOptionMap = @{}
+foreach ($o in $script:Opts) { $script:DefaultOptionMap[$o.Key] = $o.Default }
+$script:OptCtl = @{}
+
 # ============================================================
-#  FORM ICON
+#  BAT HELPERS
 # ============================================================
-function Get-AppIcon {
-    try {
-        $customIconPath = Join-Path $script:RootDir "data\icon\videomsc.ico"
-        if (Test-Path -LiteralPath $customIconPath) { return New-Object System.Drawing.Icon($customIconPath) }
-    } catch {}
-    try {
-        $exePath = [System.Windows.Forms.Application]::ExecutablePath
-        if ($exePath -and (Test-Path -LiteralPath $exePath)) { return [System.Drawing.Icon]::ExtractAssociatedIcon($exePath) }
-    } catch {}
+function Get-OptionValue([string]$Line, [string]$Name) {
+    $m = [regex]::Match($Line, '(?i)--' + [regex]::Escape($Name) + '=([^\s]+)')
+    if ($m.Success) { return $m.Groups[1].Value }
     return $null
 }
-
-# ============================================================
-#  LANGUAGES
-# ============================================================
-$script:Lang = @{
-EN = @{
-Title='MPV-SW-Capture - Video Options Manager'; Header='Edit video options in MPV-SW-Capture.bat.'; LangLabel='GUI Language';
-Files='Paths'; FilesNote='The GUI program stays in /tools. The file edited by this program is /data/MPV-SW-Capture.bat. Custom JSON files are saved in /tools.';
-Root='Root folder'; Tools='Tools folder'; Bat='BAT file'; Json='Custom JSON';
-Settings='MPV launch settings'; Actions='Actions';
-Rtbuf='Video Buffer Size'; VideoSize='Video Resolution'; Fps='FPS'; Threads='Video Decode Threads'; WindowScale='Window Scale'; DemuxerThread='Demuxer Thread'; Vo='Video Output'; Hwdec='Hardware Decode'; GpuApi='GPU API'; SwapchainDepth='Swapchain Depth'; InputFormat='Input Video Format';
-Reload='Reload from BAT'; Save='Save to BAT'; RestoreDefaults='Restore DEFAULT Options'; SaveCustom='Save Custom Options'; ImportCustom='Import Custom Options';
-MsgBatMissing='MPV-SW-Capture.bat was not found in /data.'; MsgLineMissing='The mpv start line was not found in the BAT file.'; MsgSaved='BAT file updated successfully.'; MsgReload='Values reloaded from BAT.'; MsgDefaultsApplied='Default options restored and written to BAT.'; MsgJsonSaved='Custom options JSON saved.'; MsgJsonImported='Custom options imported and written to BAT.'; MsgJsonMissing='JSON file was not found.'; MsgJsonInvalid='The JSON file is invalid or incomplete.'; MsgImportConfirm='Do you want to import the JSON file and replace the BAT options?'; MsgDefaultsConfirm='Do you want to restore the default video options?'; MsgConfirmTitle='Confirm';
-LogTitle='Log';
-RtbufHelp='Set the video buffer size used by mpv before playback. Lower values reduce lag, higher values improve stability. Default: 24M.';
-VideoSizeHelp='Force the default resolution. "1080p" is most stable. Use "720p" if you get lag at 1080p.';
-FpsHelp='Force default FPS. "Auto" uses Capture Card FPS. "60" is default.';
-ThreadsHelp='Best for low latency is "1". "0" uses automatic values and can increase buffering.';
-WindowScaleHelp='Adjust the initial mpv window size. Higher values make the window larger.';
-HwdecHelp='"no" is default. "auto-safe" reduces CPU usage. "auto", "yes" are aggressive.';
-VoHelp='"gpu-next" is modern and best. "gpu" is for older PCs.';
-DemuxerHelp='"no" is recommended to reduce latency.';
-GpuApiHelp='"d3d11" is native Windows (best for HDR). "vulkan" is alternative. "opengl" is legacy.';
-SwapchainDepthHelp='"1" = lowest latency (recommended). "2" or "3" = more stable on slower GPUs (adds latency).';
-InputFormatHelp='"auto": default. "mjpeg": compressed format. "yuyv422": RAW quality. Some formats may not be compatible.';
-Auto='Auto'; Yes='Yes'; No='No'; DefaultWord='Default'; JsonFilter='JSON files (*.json)|*.json';
-};
-ES = @{
-Title='MPV-SW-Capture - Administrador de Opciones de Video'; Header='Edita las opciones de video en MPV-SW-Capture.bat.'; LangLabel='Idioma del GUI';
-Files='Rutas'; FilesNote='El programa GUI queda en /tools. El archivo que edita este programa es /data/MPV-SW-Capture.bat. Los JSON personalizados se guardan en /tools.';
-Root='Carpeta raiz'; Tools='Carpeta tools'; Bat='Archivo BAT'; Json='JSON personalizado';
-Settings='Opciones de inicio de MPV'; Actions='Acciones';
-Rtbuf='Tamano del buffer de video'; VideoSize='Resolucion de video'; Fps='FPS'; Threads='Hilos de decodificacion de video'; WindowScale='Escala de ventana'; DemuxerThread='Hilo del demuxer'; Vo='Salida de video'; Hwdec='Decodificacion por hardware'; GpuApi='API de GPU'; SwapchainDepth='Profundidad de Swapchain'; InputFormat='Formato de video de entrada';
-Reload='Recargar desde BAT'; Save='Guardar en BAT'; RestoreDefaults='Restaurar Opciones por DEFECTO'; SaveCustom='Guardar Opciones Personalizadas'; ImportCustom='Importar Opciones Personalizadas';
-MsgBatMissing='No se encontro MPV-SW-Capture.bat en /data.'; MsgLineMissing='No se encontro la linea de inicio de mpv dentro del BAT.'; MsgSaved='BAT actualizado correctamente.'; MsgReload='Valores recargados desde el BAT.'; MsgDefaultsApplied='Las opciones por defecto fueron restauradas y escritas en el BAT.'; MsgJsonSaved='El JSON de opciones personalizadas fue guardado.'; MsgJsonImported='Las opciones personalizadas fueron importadas y escritas en el BAT.'; MsgJsonMissing='No se encontro el archivo JSON.'; MsgJsonInvalid='El archivo JSON es invalido o esta incompleto.'; MsgImportConfirm='Deseas importar el archivo JSON y reemplazar las opciones del BAT?'; MsgDefaultsConfirm='Deseas restaurar las opciones de video por defecto?'; MsgConfirmTitle='Confirmar';
-LogTitle='Log';
-RtbufHelp='Define el tamano del buffer de video. Valores bajos reducen lag, altos mejoran estabilidad. Defecto: 24M.';
-VideoSizeHelp='Fuerza la resolucion. "1080p" es la mas estable. Usa "720p" si tienes lag en 1080p.';
-FpsHelp='Fuerza FPS. "Auto" usa el de la capturadora. "60" por defecto.';
-ThreadsHelp='Mejor latencia es "1". "0" usa valores automaticos y puede aumentar buffering.';
-WindowScaleHelp='Ajusta el tamano inicial de la ventana. Valores mas altos la agrandan.';
-HwdecHelp='"no" por defecto. "auto-safe" reduce CPU. "auto", "yes" son agresivos.';
-VoHelp='"gpu-next" es moderno y mejor. "gpu" es para PCs antiguos.';
-DemuxerHelp='"no" es recomendado para reducir latencia.';
-GpuApiHelp='"d3d11" es nativo Windows (mejor HDR). "vulkan" es alternativa. "opengl" es legacy.';
-SwapchainDepthHelp='"1" = latencia minima (recomendado). "2" o "3" = mas estable en GPUs lentas.';
-InputFormatHelp='"auto": defecto. "mjpeg": formato comprimido. "yuyv422": calidad RAW. Algunos formatos podrian no ser compatibles.';
-Auto='Auto'; Yes='Si'; No='No'; DefaultWord='Defecto'; JsonFilter='Archivos JSON (*.json)|*.json';
-}
-}
-
-function T([string]$Key) { if($Key -eq '__RAW__'){ return '' }; $script:Lang[$script:CurrentLang][$Key] }
-function Add-LogEntry([string]$type,[string]$extra='') { $script:LogEntries.Add([pscustomobject]@{ time=(Get-Date -Format 'HH:mm:ss'); type=$type; extra=$extra }) | Out-Null; Refresh-Log }
-function Refresh-Log { if(-not $tbLog){ return }; $tbLog.Clear(); foreach($e in $script:LogEntries){ if($e.type -eq '__RAW__'){ $msg = $e.extra } else { $msg = (T $e.type) + $e.extra }; $tbLog.AppendText('[' + $e.time + '] ' + $msg + [Environment]::NewLine) } }
-function Set-Status([string]$txt){ Add-LogEntry '__RAW__' $txt }
-function Set-StatusKey([string]$key){ Add-LogEntry $key }
-function Set-StatusKeyEx([string]$key,[string]$extra){ Add-LogEntry $key $extra }
-
-$script:BG=[Drawing.Color]::FromArgb(58,58,62)
-$script:SURFACE=[Drawing.Color]::FromArgb(68,68,72)
-$script:CARD=[Drawing.Color]::FromArgb(78,78,84)
-$script:ACCENT=[Drawing.Color]::FromArgb(99,179,237)
-$script:ACCENT2=[Drawing.Color]::FromArgb(72,219,155)
-$script:ACCENT3=[Drawing.Color]::FromArgb(241,166,48)
-$script:TEXT=[Drawing.Color]::FromArgb(238,238,240)
-$script:MUTED=[Drawing.Color]::FromArgb(198,198,204)
-$FontTitle=New-Object Drawing.Font('Segoe UI',16,[Drawing.FontStyle]::Bold)
-$FontSub=New-Object Drawing.Font('Segoe UI',9)
-$FontSubBold=New-Object Drawing.Font('Segoe UI',9,[Drawing.FontStyle]::Bold)
-$FontBold=New-Object Drawing.Font('Segoe UI',9,[Drawing.FontStyle]::Bold)
-$FontBtn=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
-$FontSmall=New-Object Drawing.Font('Segoe UI',8)
-$FontLangBtn=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold)
-
-# Default logical values. These are the "safe" defaults applied by
-# Restore Defaults and highlighted in the lists.
-$script:DefaultOptionMap = @{
-    rtbuf           = '24M'
-    videoSize       = '1920x1080'
-    fps             = '60'
-    threads         = '1'
-    windowScale     = '1.0'
-    demuxerThread   = 'no'
-    vo              = 'gpu-next'
-    hwdec           = 'no'
-    gpuApi          = 'd3d11'
-    swapchainDepth  = '1'
-    inputFormat     = 'auto'
-}
-
-function Style-Btn($btn,$bg,$fg){ $btn.UseVisualStyleBackColor=$false; $btn.BackColor=$bg; $btn.ForeColor=$fg; $btn.Font=$FontBtn; $btn.FlatStyle='Flat'; $btn.FlatAppearance.BorderSize=0; $btn.Cursor='Hand'; $btn.TextAlign='MiddleCenter' }
-function Style-LangBtn($btn,[bool]$active){ $btn.UseVisualStyleBackColor=$false; $btn.Font=$FontLangBtn; $btn.FlatStyle='Flat'; $btn.FlatAppearance.BorderSize=1; $btn.Cursor='Hand'; if($active){$btn.BackColor=$script:ACCENT;$btn.ForeColor=$script:BG;$btn.FlatAppearance.BorderColor=$script:ACCENT}else{$btn.BackColor=$script:SURFACE;$btn.ForeColor=$script:MUTED;$btn.FlatAppearance.BorderColor=$script:MUTED} }
-function New-Lbl([string]$text,[int]$x,[int]$y,[int]$w,[int]$h,$font,$color){ $l=New-Object Windows.Forms.Label; $l.Text=$text; $l.Location=New-Object Drawing.Point($x,$y); $l.Size=New-Object Drawing.Size($w,$h); $l.Font=$font; $l.ForeColor=$color; $l.BackColor=[Drawing.Color]::Transparent; $l }
-function Normalize-UiValue([string]$Value){ if([string]::IsNullOrWhiteSpace($Value)){ return $Value }; return (($Value -replace ' \(Default\)$','' -replace ' \(Defecto\)$','').Trim()) }
-
-function Get-LogicalListItemValue($lb,[string]$itemText){
-    $raw = Normalize-UiValue $itemText
-    $key = [string]$lb.Tag
-    switch ($key) {
-        'fps' {
-            if($raw -eq (T 'Auto')){ return '__AUTO__' }
-            return $raw
-        }
-        'hwdec' {
-            if($raw -eq 'no'){ return 'no' }
-            if($raw -eq 'yes'){ return 'yes' }
-            return $raw.ToLowerInvariant()
-        }
-        'demuxerThread' {
-            if($raw -eq 'no'){ return 'no' }
-            if($raw -eq 'yes'){ return 'yes' }
-            return $raw.ToLowerInvariant()
-        }
-        'inputFormat' {
-            return $raw.ToLowerInvariant()
-        }
-        default { return $raw }
+function Set-Or-ReplaceOption([string]$Line, [string]$Name, [string]$Value) {
+    $pattern = '(?i)\s--' + [regex]::Escape($Name) + '=[^\s]+'
+    if ([regex]::IsMatch($Line, $pattern)) {
+        return ([regex]::Replace($Line, $pattern, ' --' + $Name + '=' + $Value, 1))
     }
+    return ($Line + ' --' + $Name + '=' + $Value)
+}
+function Remove-Option([string]$Line, [string]$Name) {
+    return ([regex]::Replace($Line, '(?i)\s--' + [regex]::Escape($Name) + '=[^\s]+', ''))
+}
+function Normalize-Spaces([string]$Line) {
+    return (($Line -replace '\s{2,}', ' ').TrimEnd())
 }
 
-function Get-DefaultValueForList($lb){
-    if($null -eq $lb.Tag){ return $null }
-    $key = [string]$lb.Tag
-    if($script:DefaultOptionMap.ContainsKey($key)){ return $script:DefaultOptionMap[$key] }
-    return $null
+# Errors are thrown as "KEY:<translation key>" so the log message follows the language
+function Load-BatLines {
+    if (-not (Test-Path -LiteralPath $script:BatPath)) { throw 'KEY:04_MsgBatMissing' }
+    return [IO.File]::ReadAllLines($script:BatPath,$script:Utf8NoBom)
 }
-
-function Draw-ListItem($sender, $e){
-    if($e.Index -lt 0){ return }
-    $itemText = [string]$sender.Items[$e.Index]
-    $itemValue = Get-LogicalListItemValue $sender $itemText
-    $defaultValue = Get-DefaultValueForList $sender
-    $isDefault = ($null -ne $defaultValue -and $itemValue -eq $defaultValue)
-    $isSelected = (($e.State -band [System.Windows.Forms.DrawItemState]::Selected) -eq [System.Windows.Forms.DrawItemState]::Selected)
-    $bgColor = if($isSelected){ $script:ACCENT } else { $sender.BackColor }
-    $fgColor = if($isSelected){ $script:BG } elseif($isDefault){ $script:ACCENT3 } else { $script:TEXT }
-    $useFont = if($isDefault){ $FontSubBold } else { $sender.Font }
-    $bgBrush = New-Object System.Drawing.SolidBrush($bgColor)
-    $fgBrush = New-Object System.Drawing.SolidBrush($fgColor)
-    $e.Graphics.FillRectangle($bgBrush, $e.Bounds)
-    $textRect = New-Object System.Drawing.RectangleF(($e.Bounds.X + 4),($e.Bounds.Y + 1),($e.Bounds.Width - 6),($e.Bounds.Height - 1))
-    $stringFormat = New-Object System.Drawing.StringFormat
-    $stringFormat.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $stringFormat.Alignment = [System.Drawing.StringAlignment]::Near
-    $e.Graphics.DrawString($itemText, $useFont, $fgBrush, $textRect, $stringFormat)
-    $e.DrawFocusRectangle()
-    $bgBrush.Dispose()
-    $fgBrush.Dispose()
-    $stringFormat.Dispose()
-}
-
-function Style-List($lb){ $lb.BackColor=$script:CARD; $lb.ForeColor=$script:TEXT; $lb.BorderStyle='FixedSingle'; $lb.SelectionMode='One'; $lb.MultiColumn=$false; $lb.IntegralHeight=$false; $lb.Font=$FontSub; $lb.HorizontalScrollbar=$false; $lb.DrawMode=[System.Windows.Forms.DrawMode]::OwnerDrawFixed; $lb.Add_DrawItem({ param($sender,$e) Draw-ListItem $sender $e }) }
-function New-List([int]$x,[int]$y,[int]$w,[int]$h){ $lb=New-Object Windows.Forms.ListBox; $lb.Location=New-Object Drawing.Point($x,$y); $lb.Size=New-Object Drawing.Size($w,$h); Style-List $lb; return $lb }
-function Set-ListItems($lb,[string[]]$items){ $lb.BeginUpdate(); $lb.Items.Clear(); foreach($i in $items){ [void]$lb.Items.Add($i) }; $lb.EndUpdate(); $lb.Invalidate() }
-function Get-OptionValue([string]$Line,[string]$Name){ $m = [regex]::Match($Line,'(?i)--' + [regex]::Escape($Name) + '=([^\s]+)'); if($m.Success){ return $m.Groups[1].Value }; return $null }
-function Set-Or-ReplaceOption([string]$Line,[string]$Name,[string]$Value){ $pattern='(?i)\s--' + [regex]::Escape($Name) + '=[^\s]+'; if([regex]::IsMatch($Line,$pattern)){ return ([regex]::Replace($Line,$pattern,' --' + $Name + '=' + $Value,1)) }; return ($Line + ' --' + $Name + '=' + $Value) }
-function Remove-Option([string]$Line,[string]$Name){ return ([regex]::Replace($Line,'(?i)\s--' + [regex]::Escape($Name) + '=[^\s]+','')) }
-function Normalize-Spaces([string]$Line){ return (($Line -replace '\s{2,}',' ').TrimEnd()) }
-function Load-BatLines { if(-not (Test-Path -LiteralPath $script:BatPath)){ throw (T 'MsgBatMissing') }; return [IO.File]::ReadAllLines($script:BatPath,[Text.UTF8Encoding]::new($false)) }
 
 # --- Demuxer option helpers (combined --demuxer-lavf-o string) ---
+$script:DemuxerOptRx = '(?i)--demuxer-lavf-o=(?:"([^"]*)"|([^\s]+))'
+
 function Get-DemuxerOptValue([string]$Line, [string]$OptName) {
-    $m = [regex]::Match($Line, '(?i)--demuxer-lavf-o=(?:"([^"]*)"|([^\s]+))')
+    $m = [regex]::Match($Line, $script:DemuxerOptRx)
     if ($m.Success) {
         $optsStr = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
         $optsStr = $optsStr -replace '(?i)%fps_opt%',''
@@ -267,58 +289,52 @@ function Get-DemuxerOptValue([string]$Line, [string]$OptName) {
     return $null
 }
 
-function Set-DemuxerOptValue([string]$Line, [string]$OptName, [string]$Value) {
-    $m = [regex]::Match($Line, '(?i)--demuxer-lavf-o=(?:"([^"]*)"|([^\s]+))')
-    $optsStr = ""
-    if ($m.Success) {
-        $optsStr = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+# Splits the option into its parts. %fps_opt% is a BAT variable (framerate): it is stripped while
+# editing and put back by Format-DemuxerOpt.
+function Get-DemuxerOptParts([string]$Line) {
+    $m = [regex]::Match($Line, $script:DemuxerOptRx)
+    $optsStr = ''
+    if ($m.Success) { $optsStr = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value } }
+    return [pscustomobject]@{
+        Match       = $m
+        HadFpsToken = ($optsStr -match '(?i)%fps_opt%')
+        Parts       = @((($optsStr -replace '(?i)%fps_opt%', '') -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
     }
-    # %fps_opt% is a BAT variable (framerate). Strip it while editing, then put it back.
-    $hadFpsToken = ($optsStr -match '(?i)%fps_opt%')
-    $optsStr = $optsStr -replace '(?i)%fps_opt%',''
+}
 
-    $parts = $optsStr -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
+function Format-DemuxerOpt($Parts, [bool]$HadFpsToken) {
+    $str = @($Parts) -join ','
+    if ($HadFpsToken) { $str = [regex]::Replace($str, '(?i)(^|,)(video_size=[^,]*)', '$1$2%fps_opt%', 1) }
+    return '--demuxer-lavf-o="' + $str + '"'
+}
+
+function Set-DemuxerOptValue([string]$Line, [string]$OptName, [string]$Value) {
+    $d = Get-DemuxerOptParts $Line
+    $pattern = '(?i)^' + [regex]::Escape($OptName) + '='
+    $parts = @($d.Parts)
     $found = $false
     for ($i = 0; $i -lt $parts.Count; $i++) {
-        if ($parts[$i] -match "(?i)^$([regex]::Escape($OptName))=(.*)$") {
-            $parts[$i] = "$OptName=$Value"
-            $found = $true
-        }
+        if ($parts[$i] -match $pattern) { $parts[$i] = "$OptName=$Value"; $found = $true }
     }
-    if (-not $found) {
-        $parts += "$OptName=$Value"
-    }
+    if (-not $found) { $parts += "$OptName=$Value" }
+    $newOpt = Format-DemuxerOpt $parts $d.HadFpsToken
 
-    $newOptsStr = $parts -join ','
-    if ($hadFpsToken) { $newOptsStr = [regex]::Replace($newOptsStr, '(?i)(^|,)(video_size=[^,]*)', '$1$2%fps_opt%', 1) }
-    $newOpt = "--demuxer-lavf-o=`"$newOptsStr`""
-
-    if ($m.Success) {
-        return $Line.Substring(0, $m.Index) + $newOpt + $Line.Substring($m.Index + $m.Length)
-    } else {
-        return $Line + " " + $newOpt
+    if ($d.Match.Success) {
+        return $Line.Substring(0, $d.Match.Index) + $newOpt + $Line.Substring($d.Match.Index + $d.Match.Length)
     }
+    return $Line + ' ' + $newOpt
 }
 
 function Remove-DemuxerOptValue([string]$Line, [string]$OptName) {
-    $m = [regex]::Match($Line, '(?i)--demuxer-lavf-o=(?:"([^"]*)"|([^\s]+))')
-    if (-not $m.Success) { return $Line }
-
-    $optsStr = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
-    $hadFpsToken = ($optsStr -match '(?i)%fps_opt%')
-    $optsStr = $optsStr -replace '(?i)%fps_opt%',''
-    $parts = $optsStr -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" -and $_ -notmatch "(?i)^$([regex]::Escape($OptName))=" }
-
-    $newOptsStr = $parts -join ','
-    if ($hadFpsToken) { $newOptsStr = [regex]::Replace($newOptsStr, '(?i)(^|,)(video_size=[^,]*)', '$1$2%fps_opt%', 1) }
-    $newOpt = "--demuxer-lavf-o=`"$newOptsStr`""
-
-    return $Line.Substring(0, $m.Index) + $newOpt + $Line.Substring($m.Index + $m.Length)
+    $d = Get-DemuxerOptParts $Line
+    if (-not $d.Match.Success) { return $Line }
+    $pattern = '(?i)^' + [regex]::Escape($OptName) + '='
+    $newOpt = Format-DemuxerOpt @($d.Parts | Where-Object { $_ -notmatch $pattern }) $d.HadFpsToken
+    return $Line.Substring(0, $d.Match.Index) + $newOpt + $Line.Substring($d.Match.Index + $d.Match.Length)
 }
-# --------------------------------------------------------
 
 # --- capture_fps helpers (BAT variable + %fps_opt% token) ---
-# FPS is no longer written to the mpv line. It is stored in: set "capture_fps=XX"
+# FPS is not written to the mpv line. It is stored in: set "capture_fps=XX"
 # Empty value = Auto (the BAT then omits framerate= and the driver decides).
 function Test-FpsValue([string]$Value){ return ($Value -match '^[0-9]+(\.[0-9]+)?$') }
 
@@ -337,6 +353,13 @@ function Get-BatFpsValue([string[]]$Lines,[string]$Fallback='__AUTO__'){
 function Ensure-FpsToken([string]$Line){
     if($Line -match '(?i)%fps_opt%'){ return $Line }
     return [regex]::Replace($Line,'(?i)(--demuxer-lavf-o="[^"]*?video_size=[^,"]*)','$1%fps_opt%',1)
+}
+
+function Get-MpvLineIndex([string[]]$Lines){
+    for($i=0; $i -lt $Lines.Count; $i++){
+        if($Lines[$i] -like '*start "" /b "%prog1_path%"*' -and $Lines[$i] -like '*--profile=low-latency*'){ return $i }
+    }
+    return -1
 }
 
 function Set-BatFpsLines([string[]]$Lines,[string]$Fps){
@@ -378,85 +401,39 @@ function Set-BatFpsLines([string[]]$Lines,[string]$Fps){
     }
     return ,([string[]]$list.ToArray())
 }
-# --------------------------------------------------------
 
-function Get-MpvLineIndex([string[]]$Lines){
-    for($i=0; $i -lt $Lines.Count; $i++){
-        if($Lines[$i] -like '*start "" /b "%prog1_path%"*' -and $Lines[$i] -like '*--profile=low-latency*'){ return $i }
-    }
-    return -1
+function Get-OrDefault($Value, [string]$Default) {
+    if ([string]::IsNullOrWhiteSpace([string]$Value)) { return $Default }
+    return [string]$Value
 }
 
 function Parse-LineToValues([string]$line){
-    $rtbuf = Get-DemuxerOptValue $line 'rtbufsize'; if([string]::IsNullOrWhiteSpace($rtbuf)){ $rtbuf = '24M' }
-    $videoSize = Get-DemuxerOptValue $line 'video_size'; if([string]::IsNullOrWhiteSpace($videoSize)){ $videoSize = '1920x1080' }
-    
-    # Check both vcodec and pixel_format to determine the actual inputFormat
+    # vcodec wins over pixel_format when both are present
     $vcodec = Get-DemuxerOptValue $line 'vcodec'
-    $pixfmt = Get-DemuxerOptValue $line 'pixel_format'
-    $inputFormat = if (-not [string]::IsNullOrWhiteSpace($vcodec)) { $vcodec } elseif (-not [string]::IsNullOrWhiteSpace($pixfmt)) { $pixfmt } else { 'auto' }
+    $inputFormat = if (-not [string]::IsNullOrWhiteSpace($vcodec)) { $vcodec } else { Get-OrDefault (Get-DemuxerOptValue $line 'pixel_format') 'auto' }
 
     # Legacy fallbacks only: the real value now lives in set "capture_fps=" (see Get-BatFpsValue).
-    $fps = Get-DemuxerOptValue $line 'framerate'
-    if([string]::IsNullOrWhiteSpace($fps)){ $fps = Get-OptionValue $line 'container-fps-override' }
-    if([string]::IsNullOrWhiteSpace($fps)){ $fps = '__AUTO__' }
-    $threads = Get-OptionValue $line 'vd-lavc-threads'; if([string]::IsNullOrWhiteSpace($threads)){ $threads = '1' }
-    $windowScale = Get-OptionValue $line 'window-scale'; if([string]::IsNullOrWhiteSpace($windowScale)){ $windowScale = '1.0' }
-    $demuxerThread = Get-OptionValue $line 'demuxer-thread'; if([string]::IsNullOrWhiteSpace($demuxerThread)){ $demuxerThread = 'no' }
-    $vo = Get-OptionValue $line 'vo'; if([string]::IsNullOrWhiteSpace($vo)){ $vo = 'gpu-next' }
-    $hwdec = Get-OptionValue $line 'hwdec'; if([string]::IsNullOrWhiteSpace($hwdec)){ $hwdec = 'no' }
-    $gpuApi = Get-OptionValue $line 'gpu-api'; if([string]::IsNullOrWhiteSpace($gpuApi)){ $gpuApi = 'd3d11' }
-    $swapchainDepth = Get-OptionValue $line 'swapchain-depth'; if([string]::IsNullOrWhiteSpace($swapchainDepth)){ $swapchainDepth = '1' }
-    
-    return @{ rtbuf=$rtbuf; videoSize=$videoSize; inputFormat=$inputFormat; fps=$fps; threads=$threads; windowScale=$windowScale; demuxerThread=$demuxerThread; vo=$vo; hwdec=$hwdec; gpuApi=$gpuApi; swapchainDepth=$swapchainDepth }
-}
+    $fps = Get-OrDefault (Get-DemuxerOptValue $line 'framerate') (Get-OrDefault (Get-OptionValue $line 'container-fps-override') '__AUTO__')
 
-function Set-ListValue($lb,[string]$value){
-    $targetValue = $value
-    if([string]::IsNullOrWhiteSpace($targetValue)){ $targetValue = '' }
-    for($i=0; $i -lt $lb.Items.Count; $i++){
-        $candidate = Get-LogicalListItemValue $lb ([string]$lb.Items[$i])
-        if($candidate -eq $targetValue){ $lb.SelectedIndex = $i; return }
-    }
-    if($lb.Items.Count -gt 0){ $lb.SelectedIndex = 0 }
-}
-
-function Apply-ValuesToForm($v){
-    Set-ListValue $lbRtbuf $v.rtbuf
-    Set-ListValue $lbVideoSize $v.videoSize
-    Set-ListValue $lbInputFormat $v.inputFormat
-    Set-ListValue $lbFps $v.fps
-    Set-ListValue $lbThreads $v.threads
-    Set-ListValue $lbWindowScale $v.windowScale
-    Set-ListValue $lbDemuxer $v.demuxerThread
-    Set-ListValue $lbVo $v.vo
-    Set-ListValue $lbHwdec $v.hwdec
-    Set-ListValue $lbGpuApi $v.gpuApi
-    Set-ListValue $lbSwapchainDepth $v.swapchainDepth
-}
-
-function Load-ValuesToForm { $lines = Load-BatLines; $idx = Get-MpvLineIndex $lines; if($idx -lt 0){ throw (T 'MsgLineMissing') }; $vals = Parse-LineToValues $lines[$idx]; $vals.fps = Get-BatFpsValue $lines $vals.fps; Apply-ValuesToForm $vals }
-
-function Get-FormValues {
     return @{
-        rtbuf          = (Get-LogicalListItemValue $lbRtbuf ([string]$lbRtbuf.SelectedItem));
-        videoSize      = (Get-LogicalListItemValue $lbVideoSize ([string]$lbVideoSize.SelectedItem));
-        inputFormat    = (Get-LogicalListItemValue $lbInputFormat ([string]$lbInputFormat.SelectedItem));
-        fps            = (Get-LogicalListItemValue $lbFps ([string]$lbFps.SelectedItem));
-        threads        = (Get-LogicalListItemValue $lbThreads ([string]$lbThreads.SelectedItem));
-        windowScale    = (Get-LogicalListItemValue $lbWindowScale ([string]$lbWindowScale.SelectedItem));
-        demuxerThread  = (Get-LogicalListItemValue $lbDemuxer ([string]$lbDemuxer.SelectedItem));
-        vo             = (Get-LogicalListItemValue $lbVo ([string]$lbVo.SelectedItem));
-        hwdec          = (Get-LogicalListItemValue $lbHwdec ([string]$lbHwdec.SelectedItem));
-        gpuApi         = (Get-LogicalListItemValue $lbGpuApi ([string]$lbGpuApi.SelectedItem));
-        swapchainDepth = (Get-LogicalListItemValue $lbSwapchainDepth ([string]$lbSwapchainDepth.SelectedItem))
+        rtbuf          = Get-OrDefault (Get-DemuxerOptValue $line 'rtbufsize') '24M'
+        videoSize      = Get-OrDefault (Get-DemuxerOptValue $line 'video_size') '1920x1080'
+        inputFormat    = $inputFormat
+        fps            = $fps
+        threads        = Get-OrDefault (Get-OptionValue $line 'vd-lavc-threads') '1'
+        windowScale    = Get-OrDefault (Get-OptionValue $line 'window-scale') '1.0'
+        demuxerThread  = Get-OrDefault (Get-OptionValue $line 'demuxer-thread') 'no'
+        vo             = Get-OrDefault (Get-OptionValue $line 'vo') 'gpu-next'
+        hwdec          = Get-OrDefault (Get-OptionValue $line 'hwdec') 'no'
+        gpuApi         = Get-OrDefault (Get-OptionValue $line 'gpu-api') 'd3d11'
+        swapchainDepth = Get-OrDefault (Get-OptionValue $line 'swapchain-depth') '1'
     }
 }
 
 function Apply-ValuesToLine([string]$line,$v){
     $line = Set-DemuxerOptValue $line 'rtbufsize' $v.rtbuf
     $line = Set-DemuxerOptValue $line 'video_size' $v.videoSize
-    
+
     # Auto: remove both. Codecs: use vcodec. Raw formats: use pixel_format.
     if($v.inputFormat -eq 'auto'){
         $line = Remove-DemuxerOptValue $line 'pixel_format'
@@ -469,303 +446,893 @@ function Apply-ValuesToLine([string]$line,$v){
         $line = Set-DemuxerOptValue $line 'pixel_format' $v.inputFormat
     }
 
-    # FPS is stored in set "capture_fps=" (see Set-BatFpsLines). Remove legacy fps options from the mpv line.
+    # FPS lives in set "capture_fps=" (see Set-BatFpsLines): drop the legacy fps options from the mpv line.
     $line = Remove-Option $line 'container-fps-override'
     $line = Remove-DemuxerOptValue $line 'framerate'
     $line = Ensure-FpsToken $line
-    $line = Set-Or-ReplaceOption $line 'vd-lavc-threads' $v.threads
-    $line = Set-Or-ReplaceOption $line 'window-scale' $v.windowScale
-    $line = Set-Or-ReplaceOption $line 'demuxer-thread' $v.demuxerThread
-    $line = Set-Or-ReplaceOption $line 'vo' $v.vo
-    $line = Set-Or-ReplaceOption $line 'hwdec' $v.hwdec
-    $line = Set-Or-ReplaceOption $line 'gpu-api' $v.gpuApi
-    $line = Set-Or-ReplaceOption $line 'swapchain-depth' $v.swapchainDepth
+
+    $mpvOptions = [ordered]@{
+        'vd-lavc-threads' = $v.threads
+        'window-scale'    = $v.windowScale
+        'demuxer-thread'  = $v.demuxerThread
+        'vo'              = $v.vo
+        'hwdec'           = $v.hwdec
+        'gpu-api'         = $v.gpuApi
+        'swapchain-depth' = $v.swapchainDepth
+    }
+    foreach ($name in $mpvOptions.Keys) { $line = Set-Or-ReplaceOption $line $name $mpvOptions[$name] }
     return (Normalize-Spaces $line)
 }
 
-function Save-Bat { $lines = Load-BatLines; $idx = Get-MpvLineIndex $lines; if($idx -lt 0){ throw (T 'MsgLineMissing') }; $fv = Get-FormValues; $lines[$idx] = Apply-ValuesToLine $lines[$idx] $fv; $lines = [string[]](Set-BatFpsLines $lines $fv.fps); [IO.File]::WriteAllLines($script:BatPath,$lines,[Text.UTF8Encoding]::new($false)); Set-StatusKey 'MsgSaved' }
-function Apply-DefaultOptions { $lines = Load-BatLines; $idx = Get-MpvLineIndex $lines; if($idx -lt 0){ throw (T 'MsgLineMissing') }; $lines[$idx] = $script:DefaultLine; $dfps = $script:DefaultOptionMap['fps']; $lines = [string[]](Set-BatFpsLines $lines $dfps); [IO.File]::WriteAllLines($script:BatPath,$lines,[Text.UTF8Encoding]::new($false)); $dv = Parse-LineToValues $script:DefaultLine; $dv.fps = $dfps; Apply-ValuesToForm $dv; Set-StatusKey 'MsgDefaultsApplied' }
-function Save-CustomJson { $v = Get-FormValues | ConvertTo-Json -Depth 4; [IO.File]::WriteAllText($script:JsonPath,$v,[Text.UTF8Encoding]::new($false)); Set-StatusKeyEx 'MsgJsonSaved' ("`r`n" + $script:JsonPath) }
-
-function Import-CustomJson {
-    $ofd = New-Object Windows.Forms.OpenFileDialog
-    $ofd.Filter = T 'JsonFilter'
-    if($ofd.ShowDialog() -ne 'OK'){ return }
-    if(-not (Test-Path -LiteralPath $ofd.FileName)){ throw (T 'MsgJsonMissing') }
-    $raw = Get-Content -LiteralPath $ofd.FileName -Raw -Encoding UTF8
-    $obj = $raw | ConvertFrom-Json
-    if($null -eq $obj.rtbuf -or $null -eq $obj.videoSize -or $null -eq $obj.fps -or $null -eq $obj.threads -or $null -eq $obj.windowScale -or $null -eq $obj.demuxerThread -or $null -eq $obj.vo -or $null -eq $obj.hwdec -or $null -eq $obj.gpuApi -or $null -eq $obj.swapchainDepth){ throw (T 'MsgJsonInvalid') }
-    
-    # inputFormat is optional for backward compatibility.
-    $inputFormatVal = if($null -ne $obj.inputFormat -and -not [string]::IsNullOrWhiteSpace([string]$obj.inputFormat)) { [string]$obj.inputFormat } else { 'auto' }
-    
-    $vals = @{
-        rtbuf=[string]$obj.rtbuf;
-        videoSize=[string]$obj.videoSize;
-        inputFormat=$inputFormatVal;
-        fps=[string]$obj.fps;
-        threads=[string]$obj.threads;
-        windowScale=[string]$obj.windowScale;
-        demuxerThread=[string]$obj.demuxerThread;
-        vo=[string]$obj.vo;
-        hwdec=[string]$obj.hwdec;
-        gpuApi=[string]$obj.gpuApi;
-        swapchainDepth=[string]$obj.swapchainDepth
-    }
-    Apply-ValuesToForm $vals
-    $lines = Load-BatLines
-    $idx = Get-MpvLineIndex $lines
-    if($idx -lt 0){ throw (T 'MsgLineMissing') }
-    $lines[$idx] = Apply-ValuesToLine $lines[$idx] $vals
-    $lines = [string[]](Set-BatFpsLines $lines $vals.fps)
-    [IO.File]::WriteAllLines($script:BatPath,$lines,[Text.UTF8Encoding]::new($false))
-    Set-StatusKey 'MsgJsonImported'
+# ============================================================
+#  SCALING MODE (CPU / GPU)
+#  Not stored in the .bat: resolution_switcher.lua reads data\menu\msc_scale_mode.txt
+#  ("yes" = GPU shader, anything else = CPU). Form values: 'gpu' / 'cpu'.
+# ============================================================
+# Returns 'yes' / 'no', or $null when nothing is saved (the form then shows the default option).
+function Read-ScaleModeFile {
+    try {
+        if (Test-Path -LiteralPath $script:ScaleModeTxt) {
+            $sv = ([System.IO.File]::ReadAllText($script:ScaleModeTxt, [System.Text.Encoding]::UTF8)).Trim().TrimStart([char]0xFEFF).ToLower()
+            if ($sv -ne '') { return $(if ($sv -eq 'yes') { 'yes' } else { 'no' }) }
+        }
+    } catch {}
+    return $null
 }
 
-$form=New-Object Windows.Forms.Form
-$form.Text = T 'Title'
+function Get-ScaleModeValue {
+    $m = Read-ScaleModeFile
+    if ($null -eq $m) { return [string]$script:DefaultOptionMap['scaleMode'] }
+    if ($m -eq 'yes') { return 'gpu' } else { return 'cpu' }
+}
+
+# Writes yes / no. Nothing is written when the saved value is already the same; when no file exists
+# yet it is always created, so the choice (even the default one) becomes explicit.
+function Set-ScaleModeValue([string]$value) {
+    $want = if ($value -eq 'gpu') { 'yes' } else { 'no' }
+    $cur = Read-ScaleModeFile
+    if ($cur -eq $want) { return }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $script:ScaleModeTxt) -Force | Out-Null
+    [System.IO.File]::WriteAllText($script:ScaleModeTxt, $want, $script:Utf8NoBom)
+}
+
+# ============================================================
+#  WINDOW (XAML)
+# ============================================================
+$stylesXaml = @'
+    <Style x:Key="BtnPrimary" TargetType="Button">
+      <Setter Property="Foreground" Value="#2A2A2E"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="14">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.9"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnSecondary" TargetType="Button">
+      <Setter Property="Foreground" Value="#EEEEF0"/>
+      <Setter Property="Background" Value="#4E4E54"/>
+      <Setter Property="BorderBrush" Value="#68686F"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11">
+              <Grid>
+                <Border x:Name="hv" Background="#FFFFFF" Opacity="0" CornerRadius="10" IsHitTestVisible="False"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hv" Property="Opacity" Value="0.10"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="hv" Property="Opacity" Value="0.20"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnGhost" TargetType="Button">
+      <Setter Property="Foreground" Value="#C6C6CC"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#55555C"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="BtnGhostClose" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#C0392B"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border Background="#74747D" CornerRadius="4" Margin="2,0,2,0"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Option lists: a ListBox that shows its items as wrapped "chips" -->
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="ItemsPanel">
+        <Setter.Value>
+          <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBox">
+            <ItemsPresenter/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="#EEEEF0"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="bd" Background="#4E4E54" BorderBrush="#68686F" BorderThickness="1" CornerRadius="8" Padding="13,3,13,3" Margin="0,0,7,5">
+              <ContentPresenter x:Name="cp" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#5E5E67"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#63B3ED"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#63B3ED"/>
+                <Setter TargetName="cp" Property="TextElement.Foreground" Value="#3A3A3E"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Chip of the DEFAULT value of an option (orange + bold) -->
+    <Style x:Key="ChipDefault" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+      <Setter Property="Foreground" Value="#F1A630"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+'@
+
+$xamlMain = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Name="win" Title="Video Options" Width="1040" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI, Meiryo UI" UseLayoutRounding="True">
+  <Window.Resources>
+__STYLES__
+  </Window.Resources>
+
+  <Grid>
+    <Border CornerRadius="16" Background="#3A3A3E" BorderBrush="#5E5E66" BorderThickness="1">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="46"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title bar -->
+        <Grid x:Name="titleBar" Grid.Row="0" Background="Transparent">
+          <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+          <Grid Width="18" Height="18" Margin="0,0,10,0">
+            <Border x:Name="titleIconPlaceholder" CornerRadius="5">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                  <GradientStop Color="#63B3ED" Offset="0"/>
+                  <GradientStop Color="#48DB9B" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <Image x:Name="titleIconImage" Stretch="Uniform" Visibility="Collapsed"/>
+          </Grid>
+            <TextBlock x:Name="lTitleBar" FontSize="12" FontWeight="SemiBold" Foreground="#C6C6CC" VerticalAlignment="Center"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+            <Button x:Name="btnLang" Style="{StaticResource BtnGhost}" Width="46" Height="28" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0"/>
+            <Button x:Name="btnMin" Style="{StaticResource BtnGhost}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE921;"/>
+            <Button x:Name="btnX" Style="{StaticResource BtnGhostClose}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE8BB;"/>
+          </StackPanel>
+          <!-- Thin progress overlay: does not affect layout -->
+          <ProgressBar x:Name="progress" Height="2" VerticalAlignment="Bottom" Margin="0,0,0,0"
+                       IsIndeterminate="True" Visibility="Collapsed"
+                       Background="Transparent" BorderThickness="0" Foreground="#48DB9B"/>
+        </Grid>
+
+        <!-- Content -->
+        <Grid Grid.Row="1" Margin="28,4,28,22">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+
+          <StackPanel Grid.Row="0">
+            <TextBlock x:Name="lAppTitle" FontSize="32" FontWeight="SemiBold">
+              <TextBlock.Foreground>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                  <GradientStop Color="#63B3ED" Offset="0"/>
+                  <GradientStop Color="#48DB9B" Offset="1"/>
+                </LinearGradientBrush>
+              </TextBlock.Foreground>
+            </TextBlock>
+            <TextBlock x:Name="lSub" FontSize="12.5" Foreground="#C6C6CC" Margin="0,4,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+
+          <!-- Settings header -->
+          <Grid Grid.Row="1" Margin="2,22,0,10">
+            <TextBlock x:Name="lSettingsTitle" FontSize="11" FontWeight="Bold" Foreground="#63B3ED" VerticalAlignment="Center"/>
+            <TextBlock x:Name="lLegend" FontSize="11" Foreground="#F1A630" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          </Grid>
+
+          <!-- Settings (option cards are created in code) -->
+          <ScrollViewer x:Name="svSettings" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="0,0,10,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel x:Name="spL" Grid.Column="0"/>
+              <StackPanel x:Name="spR" Grid.Column="2"/>
+            </Grid>
+          </ScrollViewer>
+
+          <!-- Actions -->
+          <StackPanel Grid.Row="3" Margin="0,10,0,0">
+            <Button x:Name="btnSave" Style="{StaticResource BtnPrimary}" Height="46" Margin="0,0,0,10">
+              <Button.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                  <GradientStop Color="#6CE8B0" Offset="0"/>
+                  <GradientStop Color="#39B884" Offset="1"/>
+                </LinearGradientBrush>
+              </Button.Background>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74E;" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBlock x:Name="txtSave" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+
+            <UniformGrid Columns="4">
+              <Button x:Name="btnReload" Style="{StaticResource BtnSecondary}" Background="#2C4258" BorderBrush="#63B3ED" Height="46" Margin="0,0,10,0">
+                <Grid Margin="12,0,12,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" Foreground="#63B3ED" FontSize="14" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                  <TextBlock x:Name="txtReload" Grid.Column="1" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+              <Button x:Name="btnRestore" Style="{StaticResource BtnSecondary}" Background="#4A3A1F" BorderBrush="#F1A630" Height="46" Margin="0,0,10,0">
+                <Grid Margin="12,0,12,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE777;" Foreground="#F1A630" FontSize="14" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                  <TextBlock x:Name="txtRestore" Grid.Column="1" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+              <Button x:Name="btnSaveCustom" Style="{StaticResource BtnSecondary}" Background="#26493C" BorderBrush="#48DB9B" Height="46" Margin="0,0,10,0">
+                <Grid Margin="12,0,12,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE78C;" Foreground="#48DB9B" FontSize="14" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                  <TextBlock x:Name="txtSaveCustom" Grid.Column="1" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+              <Button x:Name="btnImport" Style="{StaticResource BtnSecondary}" Background="#2C4258" BorderBrush="#63B3ED" Height="46">
+                <Grid Margin="12,0,12,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" Foreground="#63B3ED" FontSize="14" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                  <TextBlock x:Name="txtImport" Grid.Column="1" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+            </UniformGrid>
+          </StackPanel>
+
+          <TextBlock x:Name="lLogTitle" Grid.Row="4" FontSize="11" FontWeight="Bold" Foreground="#63B3ED" Margin="2,16,0,8"/>
+
+          <Border Grid.Row="5" Height="50" Background="#444448" BorderBrush="#5E5E66" BorderThickness="1" CornerRadius="12" Padding="8,6,4,6">
+            <RichTextBox x:Name="rtbLog" Background="Transparent" BorderThickness="0" IsReadOnly="True" Foreground="#EEEEF0" FontSize="12.5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <RichTextBox.Resources>
+                <Style TargetType="Paragraph">
+                  <Setter Property="Margin" Value="0,0,0,4"/>
+                </Style>
+              </RichTextBox.Resources>
+            </RichTextBox>
+          </Border>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
+'@
+
+# Small confirmation dialog in the same look (replaces the white system MessageBox)
+$dlgXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="480" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI, Meiryo UI" UseLayoutRounding="True">
+  <Window.Resources>
+__STYLES__
+  </Window.Resources>
+  <Border x:Name="dBorder" CornerRadius="14" Background="#3A3A3E" BorderBrush="#63B3ED" BorderThickness="1" Padding="24,20,24,22">
+    <StackPanel>
+      <TextBlock x:Name="dTitle" FontSize="15" FontWeight="SemiBold" Foreground="#63B3ED"/>
+      <TextBlock x:Name="dMsg" Margin="0,12,0,22" FontSize="13" Foreground="#EEEEF0" TextWrapping="Wrap"/>
+      <UniformGrid Columns="2">
+        <Button x:Name="dYes" Style="{StaticResource BtnPrimary}" Height="40" Margin="0,0,10,0" FontSize="13" FontWeight="Bold">
+          <Button.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+              <GradientStop Color="#7CC4F4" Offset="0"/>
+              <GradientStop Color="#4A98D6" Offset="1"/>
+            </LinearGradientBrush>
+          </Button.Background>
+        </Button>
+        <Button x:Name="dNo" Style="{StaticResource BtnSecondary}" Height="40" FontSize="13"/>
+      </UniformGrid>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+
+$xaml = $xamlMain.Replace('__STYLES__', $stylesXaml)
 try {
-    $appIcon = Get-AppIcon
-    if ($appIcon) { $form.Icon = $appIcon; $form.Refresh() }
+    $window = [System.Windows.Markup.XamlReader]::Parse($xaml)
+} catch {
+    [System.Windows.MessageBox]::Show(
+        "XAML error:`r`n" + $_.Exception.Message,
+        "Video Options", 'OK', 'Error') | Out-Null
+    exit 1
+}
+
+$titleBar       = $window.FindName('titleBar')
+$titleIconPlaceholder = $window.FindName('titleIconPlaceholder')
+$titleIconImage       = $window.FindName('titleIconImage')
+$btnLang        = $window.FindName('btnLang')
+$btnMin         = $window.FindName('btnMin')
+$btnX           = $window.FindName('btnX')
+$lTitleBar      = $window.FindName('lTitleBar')
+$lAppTitle      = $window.FindName('lAppTitle')
+$lSub           = $window.FindName('lSub')
+$progress       = $window.FindName('progress')
+$lSettingsTitle = $window.FindName('lSettingsTitle')
+$lLegend        = $window.FindName('lLegend')
+$spL            = $window.FindName('spL')
+$spR            = $window.FindName('spR')
+$btnSave        = $window.FindName('btnSave')
+$btnReload      = $window.FindName('btnReload')
+$btnRestore     = $window.FindName('btnRestore')
+$btnSaveCustom  = $window.FindName('btnSaveCustom')
+$btnImport      = $window.FindName('btnImport')
+$txtSave        = $window.FindName('txtSave')
+$txtReload      = $window.FindName('txtReload')
+$txtRestore     = $window.FindName('txtRestore')
+$txtSaveCustom  = $window.FindName('txtSaveCustom')
+$txtImport      = $window.FindName('txtImport')
+$lLogTitle      = $window.FindName('lLogTitle')
+$rtbLog         = $window.FindName('rtbLog')
+
+$appIcon = Get-AppIcon
+if ($appIcon) {
+    try { $window.Icon = $appIcon } catch {}              # taskbar / Alt-Tab
+    $titleIconImage.Source = $appIcon                     # titlebar
+    $titleIconImage.Visibility = [System.Windows.Visibility]::Visible
+    $titleIconPlaceholder.Visibility = [System.Windows.Visibility]::Collapsed
+}
+
+# Fit the window to small screens (the settings area scrolls)
+try {
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    # MaxHeight keeps the window from exceeding the screen when it auto-sizes
+    $window.MaxHeight = [Math]::Max(560, $wa.Height - 16)
 } catch {}
-$form.ClientSize=New-Object Drawing.Size(1120,952)
-$form.StartPosition='CenterScreen'
-$form.ShowInTaskbar = $true
-$form.FormBorderStyle='FixedSingle'
-$form.MaximizeBox=$false
-$form.BackColor=$script:BG
-$form.ForeColor=$script:TEXT
-$form.Font=$FontSub
 
-$pHeader=New-Object Windows.Forms.Panel
-$pHeader.Location=New-Object Drawing.Point(0,0)
-$pHeader.Size=New-Object Drawing.Size(1120,70)
-$pHeader.BackColor=$script:SURFACE
-$form.Controls.Add($pHeader)
-$lTitle=New-Lbl 'MPV-SW-Capture' 20 4 420 30 $FontTitle $script:ACCENT
-$lSub=New-Lbl (T 'Header') 22 36 560 20 $FontSub $script:MUTED
-$lLang=New-Lbl (T 'LangLabel') 900 10 88 18 $FontSmall $script:MUTED
-$btnEN=New-Object Windows.Forms.Button; $btnEN.Text='EN'; $btnEN.Location=New-Object Drawing.Point(992,6); $btnEN.Size=New-Object Drawing.Size(50,26); Style-LangBtn $btnEN $true
-$btnES=New-Object Windows.Forms.Button; $btnES.Text='ES'; $btnES.Location=New-Object Drawing.Point(1048,6); $btnES.Size=New-Object Drawing.Size(50,26); Style-LangBtn $btnES $false
-$pHeader.Controls.AddRange(@($lTitle,$lSub,$lLang,$btnEN,$btnES))
+# ============================================================
+#  STATE + LOG
+# ============================================================
+$script:LogEntries = New-Object System.Collections.ArrayList
 
-$gbFiles=New-Object Windows.Forms.GroupBox
-$gbFiles.Location=New-Object Drawing.Point(14,80); $gbFiles.Size=New-Object Drawing.Size(1092,94); $gbFiles.ForeColor=$script:TEXT; $gbFiles.BackColor=$script:BG
-$form.Controls.Add($gbFiles)
-$lFilesNote=New-Lbl '' 14 14 1050 16 $FontSmall $script:MUTED
-$lRoot=New-Lbl '' 14 30 1050 16 $FontSmall $script:TEXT
-$lTools=New-Lbl '' 14 44 1050 16 $FontSmall $script:TEXT
-$lBat=New-Lbl '' 14 58 1050 16 $FontSmall $script:TEXT
-$lJson=New-Lbl '' 14 72 1050 16 $FontSmall $script:TEXT
-$gbFiles.Controls.AddRange(@($lFilesNote,$lRoot,$lTools,$lBat,$lJson))
+# Translated text for a key (+ optional {0} {1} parameters)
+function Get-Translated([string]$key, $params) {
+    if ($params -and @($params).Count -gt 0) { return (TF $key $params) }
+    return (T $key)
+}
 
-$gbSettings=New-Object Windows.Forms.GroupBox
-$gbSettings.Location=New-Object Drawing.Point(14,178); $gbSettings.Size=New-Object Drawing.Size(1092,550); $gbSettings.ForeColor=$script:TEXT; $gbSettings.BackColor=$script:BG
-$form.Controls.Add($gbSettings)
-function Add-SectionLabel([string]$text,[int]$x,[int]$y,[int]$w){ $lbl=New-Lbl $text $x $y $w 18 $FontBold $script:TEXT; $gbSettings.Controls.Add($lbl); return $lbl }
-$leftX=18; $rightX=556
+function Clear-Log {
+    $script:LogEntries.Clear()
+    $rtbLog.Document.Blocks.Clear()
+}
 
-# --- ROW 1 ---
-$lblRtbuf = Add-SectionLabel '' $leftX 14 180
-$hlpRtbuf = New-Lbl '' 18 30 180 52 $FontSmall $script:ACCENT3
-$lbRtbuf = New-List 200 20 320 105
-$lbRtbuf.Tag = 'rtbuf'
-$lbRtbuf.ItemHeight = 15
-Set-ListItems $lbRtbuf @('16M','24M','32M','48M','64M','128M','256M')
-$gbSettings.Controls.AddRange(@($hlpRtbuf,$lbRtbuf))
+# Builds one log line (time + icon + text). Icon is one of [+] [X] [!] [*]
+function Add-LogParagraph([string]$time, [string]$icon, [string]$text, $color) {
+    $code = 0xE946
+    if ($icon -eq '[+]') { $code = 0xE73E }
+    elseif ($icon -eq '[X]') { $code = 0xE711 }
+    elseif ($icon -eq '[!]') { $code = 0xE7BA }
+    $para = New-Object System.Windows.Documents.Paragraph
+    $r0 = New-Object System.Windows.Documents.Run -ArgumentList ($time + "   ")
+    $r0.Foreground = $script:MUTED
+    $r0.FontSize = 11
+    $r1 = New-Object System.Windows.Documents.Run -ArgumentList (([string][char]$code) + "   ")
+    $r1.FontFamily = New-Object System.Windows.Media.FontFamily -ArgumentList 'Segoe MDL2 Assets'
+    $r1.Foreground = $color
+    $r2 = New-Object System.Windows.Documents.Run -ArgumentList $text
+    $r2.Foreground = $script:TEXT
+    $para.Inlines.Add($r0)
+    $para.Inlines.Add($r1)
+    $para.Inlines.Add($r2)
+    $rtbLog.Document.Blocks.Add($para)
+}
 
-$lblVideo = Add-SectionLabel '' $rightX 14 180
-$hlpVideo = New-Lbl '' 556 30 180 52 $FontSmall $script:ACCENT3
-$lbVideoSize = New-List 742 20 314 88
-$lbVideoSize.Tag = 'videoSize'
-$lbVideoSize.ItemHeight = 16
-Set-ListItems $lbVideoSize @('1280x720','1920x1080','2048x1152','2560x1440','3840x2160')
-$gbSettings.Controls.AddRange(@($hlpVideo,$lbVideoSize))
+# Common part of Add-Log / Add-LogT: stores the entry and draws it
+function Add-LogCore([string]$icon, [string]$key, $params, [string]$text, $color) {
+    $time = (Get-Date).ToString('HH:mm:ss')
+    if ($key) { $shown = (Get-Translated $key $params) } else { $shown = $text }
+    [void]$script:LogEntries.Add([pscustomobject]@{ Time = $time; Icon = $icon; Key = $key; Params = $params; Text = $text; Color = $color })
+    if ($script:LogEntries.Count -gt 300) {
+        $script:LogEntries.RemoveAt(0)
+        Refresh-Log
+    } else {
+        Add-LogParagraph $time $icon $shown $color
+        $rtbLog.ScrollToEnd()
+    }
+    Pump-Ui
+}
 
-# --- ROW 2 ---
-$lblFps = Add-SectionLabel '' $leftX 130 180
-$hlpFps = New-Lbl '' 18 146 170 52 $FontSmall $script:ACCENT3
-$lbFps = New-List 200 130 320 62
-$lbFps.Tag = 'fps'
-$lbFps.ItemHeight = 15
-Set-ListItems $lbFps @((T 'Auto'),'60','30','120')
-$gbSettings.Controls.AddRange(@($hlpFps,$lbFps))
+# Raw text line (not translatable: used for exception messages)
+function Add-Log([string]$icon, [string]$text, $color) {
+    Add-LogCore $icon $null @() $text $color
+}
 
-$lblThreads = Add-SectionLabel '' $rightX 130 186
-$hlpThreads = New-Lbl '' 556 146 180 52 $FontSmall $script:ACCENT3
-$lbThreads = New-List 742 130 314 62
-$lbThreads.Tag = 'threads'
-$lbThreads.ItemHeight = 18
-Set-ListItems $lbThreads @('1','0')
-$gbSettings.Controls.AddRange(@($hlpThreads,$lbThreads))
+# Translatable line: remembers the key so it is re-translated when the language changes
+function Add-LogT([string]$icon, [string]$key, $color, [object[]]$a) {
+    Add-LogCore $icon $key $a $null $color
+}
 
-# --- ROW 3 ---
-$lblScale = Add-SectionLabel '' $leftX 202 180
-$hlpScale = New-Lbl '' 18 218 170 52 $FontSmall $script:ACCENT3
-$lbWindowScale = New-List 200 202 320 78
-$lbWindowScale.Tag = 'windowScale'
-$lbWindowScale.ItemHeight = 15
-Set-ListItems $lbWindowScale @('0.5','0.75','1.0','1.25','2.0')
-$gbSettings.Controls.AddRange(@($hlpScale,$lbWindowScale))
+# Re-renders every log line in the current language
+function Refresh-Log {
+    $rtbLog.Document.Blocks.Clear()
+    foreach ($e in $script:LogEntries) {
+        if ($e.Key) { $t = Get-Translated $e.Key $e.Params } else { $t = $e.Text }
+        Add-LogParagraph $e.Time $e.Icon $t $e.Color
+    }
+    $rtbLog.ScrollToEnd()
+}
 
-$lblHwdec = Add-SectionLabel '' $rightX 202 180
-$hlpHwdec = New-Lbl '' 556 218 180 52 $FontSmall $script:ACCENT3
-$lbHwdec = New-List 742 202 314 78
-$lbHwdec.Tag = 'hwdec'
-$lbHwdec.ItemHeight = 18
-Set-ListItems $lbHwdec @('no','auto-safe','auto','yes')
-$gbSettings.Controls.AddRange(@($hlpHwdec,$lbHwdec))
+# Shows an exception: "KEY:<key>" messages are translatable, anything else is shown as is
+function Report-Error([string]$msg) {
+    if ($msg -like 'KEY:*') {
+        $k = $msg.Substring(4)
+        Add-LogT '[X]' $k $script:ERROR_C
+    } else {
+        Add-Log '[X]' $msg $script:ERROR_C
+    }
+}
 
-# --- ROW 4 ---
-$lblVo = Add-SectionLabel '' $leftX 290 180
-$hlpVo = New-Lbl '' 18 306 170 52 $FontSmall $script:ACCENT3
-$lbVo = New-List 200 290 320 48
-$lbVo.Tag = 'vo'
-$lbVo.ItemHeight = 18
-Set-ListItems $lbVo @('gpu-next','gpu')
-$gbSettings.Controls.AddRange(@($hlpVo,$lbVo))
+function Set-Busy([bool]$busy) {
+    foreach ($c in @($btnSave, $btnReload, $btnRestore, $btnSaveCustom, $btnImport, $btnLang)) { $c.IsEnabled = (-not $busy) }
+    if ($busy) { $progress.Visibility = 'Visible' } else { $progress.Visibility = 'Collapsed' }
+    Pump-Ui
+}
 
-$lblDemuxer = Add-SectionLabel '' $rightX 290 180
-$hlpDemuxer = New-Lbl '' 556 306 180 52 $FontSmall $script:ACCENT3
-$lbDemuxer = New-List 742 290 314 48
-$lbDemuxer.Tag = 'demuxerThread'
-$lbDemuxer.ItemHeight = 18
-Set-ListItems $lbDemuxer @('no','yes')
-$gbSettings.Controls.AddRange(@($hlpDemuxer,$lbDemuxer))
+# ============================================================
+#  CONFIRM DIALOG
+# ============================================================
+function Show-Confirm([string]$title, [string]$msg) {
+    $dxaml = $dlgXaml.Replace('__STYLES__', $stylesXaml)
+    $script:Dlg = [System.Windows.Markup.XamlReader]::Parse($dxaml)
+    $script:Dlg.Owner = $window
+    $script:Dlg.FindName('dTitle').Text = $title
+    $script:Dlg.FindName('dMsg').Text = $msg
+    $dYes = $script:Dlg.FindName('dYes')
+    $dNo  = $script:Dlg.FindName('dNo')
+    $dYes.Content = (T '04_BtnYes')
+    $dNo.Content  = (T '04_BtnNo')
+    $dYes.Add_Click({ $script:Dlg.DialogResult = $true })
+    $dNo.Add_Click({ $script:Dlg.DialogResult = $false })
+    $script:Dlg.FindName('dBorder').Add_MouseLeftButtonDown({ try { $script:Dlg.DragMove() } catch {} })
+    $r = $script:Dlg.ShowDialog()
+    return ($r -eq $true)
+}
 
-# --- ROW 5 ---
-$lblGpuApi = Add-SectionLabel '' $leftX 356 180
-$hlpGpuApi = New-Lbl '' 18 372 170 52 $FontSmall $script:ACCENT3
-$lbGpuApi = New-List 200 348 320 78
-$lbGpuApi.Tag = 'gpuApi'
-$lbGpuApi.ItemHeight = 18
-Set-ListItems $lbGpuApi @('d3d11','vulkan','opengl','auto')
-$gbSettings.Controls.AddRange(@($hlpGpuApi,$lbGpuApi))
+# ============================================================
+#  OPTION CARDS (created from $script:Opts)
+#  Fixed MinHeight on every card -> uniform look.
+# ============================================================
+function Build-OptionCards {
+    $spL.Children.Clear()
+    $spR.Children.Clear()
+    $script:OptCtl = @{}
+    $chipDefault = $window.FindResource('ChipDefault')
+    foreach ($o in $script:Opts) {
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = $script:SURFACE
+        $card.BorderBrush = $script:BORDER
+        $card.BorderThickness = New-Object System.Windows.Thickness -ArgumentList 1
+        $card.CornerRadius = New-Object System.Windows.CornerRadius -ArgumentList 12
+        $card.Padding = New-Object System.Windows.Thickness -ArgumentList 14, 8, 14, 6
+        $card.Margin = New-Object System.Windows.Thickness -ArgumentList 0, 0, 0, 4
+        $card.MinHeight = 100
 
-$lblSwapDepth = Add-SectionLabel '' $rightX 356 186
-$hlpSwapDepth = New-Lbl '' 556 372 180 52 $FontSmall $script:ACCENT3
-$lbSwapchainDepth = New-List 742 348 314 62
-$lbSwapchainDepth.Tag = 'swapchainDepth'
-$lbSwapchainDepth.ItemHeight = 18
-Set-ListItems $lbSwapchainDepth @('1','2','3')
-$gbSettings.Controls.AddRange(@($hlpSwapDepth,$lbSwapchainDepth))
+        $sp = New-Object System.Windows.Controls.StackPanel
 
-# --- ROW 6: Input Pixel Format (pixel_format / vcodec) ---
-$lblInputFormat = Add-SectionLabel '' $leftX 444 180
-$hlpInputFormat = New-Lbl '' 18 460 170 60 $FontSmall $script:ACCENT3
-$lbInputFormat = New-List 200 436 320 100
-$lbInputFormat.Tag = 'inputFormat'
-$lbInputFormat.ItemHeight = 16
-Set-ListItems $lbInputFormat @('auto','mjpeg','yuyv422','nv12','i420','h264')
-$gbSettings.Controls.AddRange(@($hlpInputFormat,$lbInputFormat))
+        $lbl = New-Object System.Windows.Controls.TextBlock
+        $lbl.FontSize = 13
+        $lbl.FontWeight = [System.Windows.FontWeights]::SemiBold
+        $lbl.Foreground = $script:TEXT
 
-$gbActions=New-Object Windows.Forms.GroupBox
-$gbActions.Location=New-Object Drawing.Point(14,738)
-$gbActions.Size=New-Object Drawing.Size(1092,190)
-$gbActions.ForeColor=$script:TEXT
-$gbActions.BackColor=$script:BG
-$form.Controls.Add($gbActions)
+        $hlp = New-Object System.Windows.Controls.TextBlock
+        $hlp.FontSize = 11
+        $hlp.Foreground = $script:ACCENT3
+        $hlp.TextWrapping = 'Wrap'
+        $hlp.Margin = New-Object System.Windows.Thickness -ArgumentList 0, 2, 0, 4
 
-$btnReload=New-Object Windows.Forms.Button
-$btnReload.Location=New-Object Drawing.Point(210,15)
-$btnReload.Size=New-Object Drawing.Size(210,34)
-Style-Btn $btnReload $script:ACCENT $script:BG
+        $lb = New-Object System.Windows.Controls.ListBox
+        $lb.SelectionMode = 'Single'
+        foreach ($v in $o.Items) {
+            $it = New-Object System.Windows.Controls.ListBoxItem
+            $it.Tag = [string]$v
+            if ([string]$v -eq '__AUTO__') {
+                $it.Content = (T '04_Auto')
+            } elseif ($o.Display -and $o.Display.ContainsKey([string]$v)) {
+                $it.Content = [string]$o.Display[[string]$v]
+            } else {
+                $it.Content = [string]$v
+            }
+            if ([string]$v -eq [string]$o.Default) { $it.Style = $chipDefault }
+            [void]$lb.Items.Add($it)
+        }
 
-$btnRestoreDefaults=New-Object Windows.Forms.Button
-$btnRestoreDefaults.Location=New-Object Drawing.Point(436,15)
-$btnRestoreDefaults.Size=New-Object Drawing.Size(240,34)
-Style-Btn $btnRestoreDefaults $script:ACCENT3 $script:BG
-$btnRestoreDefaults.Font = New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+        [void]$sp.Children.Add($lbl)
+        [void]$sp.Children.Add($hlp)
+        [void]$sp.Children.Add($lb)
+        $card.Child = $sp
+        if ($o.Col -eq 'L') { [void]$spL.Children.Add($card) } else { [void]$spR.Children.Add($card) }
 
-$btnImportCustom=New-Object Windows.Forms.Button
-$btnImportCustom.Location=New-Object Drawing.Point(690,15)
-$btnImportCustom.Size=New-Object Drawing.Size(250,34)
-Style-Btn $btnImportCustom $script:ACCENT $script:BG
-$btnImportCustom.Font = New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+        $script:OptCtl[$o.Key] = @{ Label = $lbl; Help = $hlp; List = $lb }
+    }
+}
 
-$btnSave=New-Object Windows.Forms.Button
-$btnSave.Location=New-Object Drawing.Point(325,58)
-$btnSave.Size=New-Object Drawing.Size(210,34)
-Style-Btn $btnSave $script:ACCENT2 $script:BG
+# Value (logical, not the displayed text) of the selected chip
+function Get-SelectedValue([string]$key) {
+    $it = $script:OptCtl[$key].List.SelectedItem
+    if ($null -eq $it) { return [string]$script:DefaultOptionMap[$key] }
+    return [string]$it.Tag
+}
 
-$btnSaveCustom=New-Object Windows.Forms.Button
-$btnSaveCustom.Location=New-Object Drawing.Point(555,58)
-$btnSaveCustom.Size=New-Object Drawing.Size(244,34)
-Style-Btn $btnSaveCustom $script:ACCENT2 $script:BG
-$btnSaveCustom.Font = New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+# Selects the chip with that value. A value that is not in the list (edited by hand in the BAT)
+# is added as an extra chip so Save does not silently replace it.
+function Set-ListValue([string]$key, [string]$value, [bool]$warn) {
+    $lb = $script:OptCtl[$key].List
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = 0 }
+        return
+    }
+    foreach ($it in $lb.Items) {
+        if ([string]$it.Tag -eq $value) { $lb.SelectedItem = $it; return }
+    }
+    $new = New-Object System.Windows.Controls.ListBoxItem
+    $new.Tag = $value
+    $new.Content = $value
+    [void]$lb.Items.Add($new)
+    $lb.SelectedItem = $new
+    if ($warn) { Add-LogT '[!]' '04_ValueNotInList' $script:WARNING $key, $value }
+}
 
-$lblLog = New-Lbl '' 18 100 120 18 $FontBold $script:TEXT
+function Apply-ValuesToForm($v, [bool]$warn) {
+    foreach ($o in $script:Opts) { Set-ListValue $o.Key ([string]$v[$o.Key]) $warn }
+}
 
-$tbLog=New-Object Windows.Forms.TextBox
-$tbLog.Location=New-Object Drawing.Point(18,120)
-$tbLog.Size=New-Object Drawing.Size(1052,55)
-$tbLog.Multiline=$true
-$tbLog.ReadOnly=$true
-$tbLog.ScrollBars='Vertical'
-$tbLog.BackColor=$script:CARD
-$tbLog.ForeColor=$script:TEXT
+function Get-FormValues {
+    $r = @{}
+    foreach ($o in $script:Opts) { $r[$o.Key] = (Get-SelectedValue $o.Key) }
+    return $r
+}
 
-$gbActions.Controls.AddRange(@(
-    $btnReload,
-    $btnRestoreDefaults,
-    $btnImportCustom,
-    $btnSave,
-    $btnSaveCustom,
-    $lblLog,
-    $tbLog
-))
+# ============================================================
+#  FILE OPERATIONS
+# ============================================================
+function Load-ValuesToForm {
+    $lines = Load-BatLines
+    $idx = Get-MpvLineIndex $lines
+    if ($idx -lt 0) { throw 'KEY:04_MsgLineMissing' }
+    $vals = Parse-LineToValues $lines[$idx]
+    $vals.fps = Get-BatFpsValue $lines $vals.fps
+    $vals.scaleMode = Get-ScaleModeValue
+    Apply-ValuesToForm $vals $true
+}
 
-function Sync-Paths { $lFilesNote.Text = T 'FilesNote'; $lRoot.Text = (T 'Root') + ': ' + $script:RootDir; $lTools.Text = (T 'Tools') + ': ' + $script:ToolsDir; $lBat.Text = (T 'Bat') + ': ' + $script:BatPath; $lJson.Text = (T 'Json') + ': ' + $script:JsonPath }
+function Save-Bat {
+    $lines = Load-BatLines
+    $idx = Get-MpvLineIndex $lines
+    if ($idx -lt 0) { throw 'KEY:04_MsgLineMissing' }
+    $fv = Get-FormValues
+    $lines[$idx] = Apply-ValuesToLine $lines[$idx] $fv
+    $lines = [string[]](Set-BatFpsLines $lines $fv.fps)
+    [IO.File]::WriteAllLines($script:BatPath, $lines, $script:Utf8NoBom)
+    Set-ScaleModeValue $fv.scaleMode
+}
 
-function Apply-Lang([string]$lang){
-    $saved = $null
-    try { $saved = Get-FormValues } catch {}
-    $script:CurrentLang=$lang
-    Style-LangBtn $btnEN ($lang -eq 'EN'); Style-LangBtn $btnES ($lang -eq 'ES')
-    $form.Text=T 'Title'; $lSub.Text=T 'Header'; $lLang.Text=T 'LangLabel'; $gbFiles.Text=T 'Files'; $gbSettings.Text=T 'Settings'; $gbActions.Text=T 'Actions'
-    $lblRtbuf.Text=T 'Rtbuf'; $lblVideo.Text=T 'VideoSize'; $lblFps.Text=T 'Fps'; $lblThreads.Text=T 'Threads'; $lblScale.Text=T 'WindowScale'; $lblDemuxer.Text=T 'DemuxerThread'; $lblVo.Text=T 'Vo'; $lblHwdec.Text=T 'Hwdec'; $lblGpuApi.Text=T 'GpuApi'; $lblSwapDepth.Text=T 'SwapchainDepth'; $lblInputFormat.Text=T 'InputFormat'; $lblLog.Text=T 'LogTitle'
-    $hlpRtbuf.Text=T 'RtbufHelp'; $hlpVideo.Text=T 'VideoSizeHelp'; $hlpFps.Text=T 'FpsHelp'; $hlpThreads.Text=T 'ThreadsHelp'; $hlpScale.Text=T 'WindowScaleHelp'; $hlpDemuxer.Text=T 'DemuxerHelp'; $hlpVo.Text=T 'VoHelp'; $hlpHwdec.Text=T 'HwdecHelp'; $hlpGpuApi.Text=T 'GpuApiHelp'; $hlpSwapDepth.Text=T 'SwapchainDepthHelp'; $hlpInputFormat.Text=T 'InputFormatHelp'
-    $btnReload.Text=T 'Reload'; $btnSave.Text=T 'Save'; $btnRestoreDefaults.Text=T 'RestoreDefaults'; $btnSaveCustom.Text=T 'SaveCustom'; $btnImportCustom.Text=T 'ImportCustom'
-    Set-ListItems $lbRtbuf @('16M','24M','32M','48M','64M','128M','256M')
-    Set-ListItems $lbVideoSize @('1280x720','1920x1080','2048x1152','2560x1440','3840x2160')
-    Set-ListItems $lbFps @((T 'Auto'),'60','30','120')
-    Set-ListItems $lbThreads @('1','0')
-    Set-ListItems $lbWindowScale @('0.5','0.75','1.0','1.25','2.0')
-    Set-ListItems $lbHwdec @('no','auto-safe','auto','yes')
-    Set-ListItems $lbVo @('gpu-next','gpu')
-    Set-ListItems $lbDemuxer @('no','yes')
-    Set-ListItems $lbGpuApi @('d3d11','vulkan','opengl','auto')
-    Set-ListItems $lbSwapchainDepth @('1','2','3')
-    Set-ListItems $lbInputFormat @('auto','mjpeg','yuyv422','nv12','i420','h264')
-    Sync-Paths
+function Apply-DefaultOptions {
+    $lines = Load-BatLines
+    $idx = Get-MpvLineIndex $lines
+    if ($idx -lt 0) { throw 'KEY:04_MsgLineMissing' }
+    $lines[$idx] = $script:DefaultLine
+    $dfps = $script:DefaultOptionMap['fps']
+    $lines = [string[]](Set-BatFpsLines $lines $dfps)
+    [IO.File]::WriteAllLines($script:BatPath, $lines, $script:Utf8NoBom)
+    $dv = Parse-LineToValues $script:DefaultLine
+    $dv.fps = $dfps
+    $dv.scaleMode = [string]$script:DefaultOptionMap['scaleMode']
+    Set-ScaleModeValue $dv.scaleMode
+    Apply-ValuesToForm $dv $false
+}
+
+function Save-CustomJson {
+    New-Item -ItemType Directory -Path $script:UserDir -Force | Out-Null
+    $json = Get-FormValues | ConvertTo-Json -Depth 4
+    [IO.File]::WriteAllText($script:JsonPath, $json, $script:Utf8NoBom)
+}
+
+function Import-CustomJson {
+    $ofd = New-Object Microsoft.Win32.OpenFileDialog
+    $ofd.Filter = (T '04_JsonFilter')
+    if (Test-Path -LiteralPath $script:UserDir) { $ofd.InitialDirectory = $script:UserDir }
+    $res = $ofd.ShowDialog($window)
+    if ($res -ne $true) { return $false }
+    if (-not (Test-Path -LiteralPath $ofd.FileName)) { throw 'KEY:04_MsgJsonMissing' }
+
+    $raw = [System.IO.File]::ReadAllText($ofd.FileName, [System.Text.Encoding]::UTF8)
+    try { $obj = $raw | ConvertFrom-Json } catch { throw 'KEY:04_MsgJsonInvalid' }
+    if ($null -eq $obj) { throw 'KEY:04_MsgJsonInvalid' }
+    foreach ($name in @('rtbuf','videoSize','fps','threads','windowScale','demuxerThread','vo','hwdec','gpuApi','swapchainDepth')) {
+        if ($null -eq $obj.$name) { throw 'KEY:04_MsgJsonInvalid' }
+    }
+    # inputFormat is optional for backward compatibility.
+    $inputFormatVal = 'auto'
+    if ($null -ne $obj.inputFormat -and -not [string]::IsNullOrWhiteSpace([string]$obj.inputFormat)) { $inputFormatVal = [string]$obj.inputFormat }
+
+    $vals = @{
+        rtbuf          = [string]$obj.rtbuf
+        videoSize      = [string]$obj.videoSize
+        inputFormat    = $inputFormatVal
+        fps            = [string]$obj.fps
+        threads        = [string]$obj.threads
+        windowScale    = [string]$obj.windowScale
+        demuxerThread  = [string]$obj.demuxerThread
+        vo             = [string]$obj.vo
+        hwdec          = [string]$obj.hwdec
+        gpuApi         = [string]$obj.gpuApi
+        swapchainDepth = [string]$obj.swapchainDepth
+    }
+    # The values end up inside a .bat line: only plain option values are accepted
+    foreach ($k in $vals.Keys) {
+        if ($vals[$k] -notmatch '^[A-Za-z0-9_.\-]+$') { throw 'KEY:04_MsgJsonInvalid' }
+    }
+
+    # scaleMode is optional (files saved before this option existed do not have it): the current one is kept then.
+    $scaleVal = Get-ScaleModeValue
+    if ($null -ne $obj.scaleMode -and -not [string]::IsNullOrWhiteSpace([string]$obj.scaleMode)) { $scaleVal = ([string]$obj.scaleMode).Trim().ToLower() }
+    if ($scaleVal -notin @('cpu', 'gpu')) { throw 'KEY:04_MsgJsonInvalid' }
+    $vals.scaleMode = $scaleVal
+
+    $lines = Load-BatLines
+    $idx = Get-MpvLineIndex $lines
+    if ($idx -lt 0) { throw 'KEY:04_MsgLineMissing' }
+    $lines[$idx] = Apply-ValuesToLine $lines[$idx] $vals
+    $lines = [string[]](Set-BatFpsLines $lines $vals.fps)
+    [IO.File]::WriteAllLines($script:BatPath, $lines, $script:Utf8NoBom)
+    Set-ScaleModeValue $vals.scaleMode
+    Apply-ValuesToForm $vals $true
+    return $true
+}
+
+# ============================================================
+#  LANGUAGE APPLY
+# ============================================================
+function Apply-Lang {
+    $window.Title = (T '04_WindowTitle')
+    $lTitleBar.Text = (T '04_WindowTitle')
+    $lAppTitle.Text = (T '04_AppTitle')
+    $lSub.Text = (T '04_Subtitle')
+    $btnLang.Content = $script:CurrentLang.ToUpper()
+
+    $lSettingsTitle.Text = (T '04_SettingsTitle')
+    $lLegend.Text = (T '04_DefaultLegend')
+    foreach ($o in $script:Opts) {
+        $c = $script:OptCtl[$o.Key]
+        if ($c) {
+            $c.Label.Text = (T $o.Label)
+            $c.Help.Text  = (T $o.Help)
+        }
+    }
+    # Only the "Auto" chip of FPS has translated text; the other chips are plain values
+    if ($script:OptCtl['fps']) {
+        foreach ($it in $script:OptCtl['fps'].List.Items) {
+            if ([string]$it.Tag -eq '__AUTO__') { $it.Content = (T '04_Auto') }
+        }
+    }
+
+    $txtSave.Text       = (T '04_BtnSave')
+    $txtReload.Text     = (T '04_BtnReload')
+    $txtRestore.Text    = (T '04_BtnRestoreDefaults')
+    $txtSaveCustom.Text = (T '04_BtnSaveCustom')
+    $txtImport.Text     = (T '04_BtnImportCustom')
+    $lLogTitle.Text     = (T '04_ActivityTitle')
+
     Refresh-Log
-    if($saved){ Apply-ValuesToForm $saved }
+}
+
+# ============================================================
+#  ACTIONS
+# ============================================================
+# Runs an action with the busy UI state; any exception is shown in the activity log.
+function Invoke-Busy([scriptblock]$Action) {
+    Set-Busy $true
+    try { & $Action } catch { Report-Error $_.Exception.Message } finally { Set-Busy $false }
+}
+
+function Do-Reload {
+    Invoke-Busy {
+        Load-ValuesToForm
+        Add-LogT '[+]' '04_MsgReload' $script:SUCCESS
+    }
+}
+
+function Do-Save {
+    Invoke-Busy {
+        Save-Bat
+        Add-LogT '[+]' '04_MsgSaved' $script:SUCCESS
+    }
+}
+
+function Do-RestoreDefaults {
+    if (-not (Show-Confirm (T '04_MsgConfirmTitle') (T '04_MsgDefaultsConfirm'))) { return }
+    Invoke-Busy {
+        Apply-DefaultOptions
+        Add-LogT '[+]' '04_MsgDefaultsApplied' $script:SUCCESS
+    }
+}
+
+function Do-SaveCustom {
+    Invoke-Busy {
+        Save-CustomJson
+        Add-LogT '[+]' '04_MsgJsonSaved' $script:SUCCESS $script:JsonPath
+    }
+}
+
+function Do-ImportCustom {
+    if (-not (Show-Confirm (T '04_MsgConfirmTitle') (T '04_MsgImportConfirm'))) { return }
+    Invoke-Busy {
+        if (Import-CustomJson) { Add-LogT '[+]' '04_MsgJsonImported' $script:SUCCESS }
+    }
 }
 
 # ============================================================
 #  EVENTS
 # ============================================================
-$btnEN.Add_Click({
-    Apply-Lang 'EN'
-    Save-GUILanguage 'EN'
+$btnSave.Add_Click({ Do-Save })
+$btnReload.Add_Click({ Do-Reload })
+$btnRestore.Add_Click({ Do-RestoreDefaults })
+$btnSaveCustom.Add_Click({ Do-SaveCustom })
+$btnImport.Add_Click({ Do-ImportCustom })
+$btnLang.Add_Click({
+    $avail = @(Get-AvailableLanguages)
+    if ($avail.Count -eq 0) { return }
+    $cur = Get-CurrentLanguage
+    $idx = [array]::IndexOf($avail, $cur)
+    $next = $avail[($idx + 1) % $avail.Count]
+    if (-not (Set-CurrentLanguage -Lang $next)) {
+        Add-LogT '[X]' '04_LanguageWriteFailed' $script:ERROR_C
+        return
+    }
+    $script:CurrentLang = $next
+    Load-LangDict $next
+    Apply-Lang
+    Add-LogT '[+]' 'shared_LanguageChanged' $script:SUCCESS
 })
-
-$btnES.Add_Click({
-    Apply-Lang 'ES'
-    Save-GUILanguage 'ES'
-})
-
-$btnReload.Add_Click({ try { Load-ValuesToForm; Set-StatusKey 'MsgReload' } catch { Set-Status $_.Exception.Message } })
-$btnSave.Add_Click({ try { Save-Bat } catch { Set-Status $_.Exception.Message } })
-$btnRestoreDefaults.Add_Click({ try { $ans=[Windows.Forms.MessageBox]::Show((T 'MsgDefaultsConfirm'),(T 'MsgConfirmTitle'),[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question); if($ans -ne [Windows.Forms.DialogResult]::Yes){ return }; Apply-DefaultOptions } catch { Set-Status $_.Exception.Message } })
-$btnSaveCustom.Add_Click({ try { Save-CustomJson } catch { Set-Status $_.Exception.Message } })
-$btnImportCustom.Add_Click({ try { $ans=[Windows.Forms.MessageBox]::Show((T 'MsgImportConfirm'),(T 'MsgConfirmTitle'),[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question); if($ans -ne [Windows.Forms.DialogResult]::Yes){ return }; Import-CustomJson } catch { Set-Status $_.Exception.Message } })
+$btnMin.Add_Click({ $window.WindowState = 'Minimized' })
+$btnX.Add_Click({ $window.Close() })
+$titleBar.Add_MouseLeftButtonDown({ try { $window.DragMove() } catch {} })
 
 # ============================================================
-#  INIT
+#  STARTUP
 # ============================================================
-$savedLang = Load-GUILanguage
-Apply-Lang $savedLang
+$script:Started = $false
+$window.Add_ContentRendered({
+    if ($script:Started) { return }
+    $script:Started = $true
+    try {
+        Do-Reload
+    } catch {
+        [System.Windows.MessageBox]::Show(
+            "Startup (rendered) error:`r`n" + $_.Exception.Message + "`r`n`r`n" + $_.ScriptStackTrace,
+            "Video Options", 'OK', 'Error') | Out-Null
+    }
+})
 
-try { Load-ValuesToForm; Set-StatusKey 'MsgReload' } catch { Set-Status $_.Exception.Message }
-[void]$form.ShowDialog()
+try {
+    Clear-Log
+    $script:CurrentLang = Get-CurrentLanguage
+    Load-LangDict $script:CurrentLang
+    Build-OptionCards
+    Apply-Lang
+    [void]$window.ShowDialog()
+} catch {
+    [System.Windows.MessageBox]::Show(
+        "Startup error:`r`n" + $_.Exception.Message + "`r`n`r`n" + $_.ScriptStackTrace,
+        "Video Options", 'OK', 'Error') | Out-Null
+    exit 1
+}

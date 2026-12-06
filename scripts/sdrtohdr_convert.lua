@@ -26,7 +26,7 @@ local HDR_TONE_MAPPING = "hable"  -- try "bt.2390" and compare
 -- 1.05 is essentially neutral (+1.05%); kept for visual parity with the old look.
 -- If you want a real HDR saturation boost, try "5" (still a valid float).
 local HDR_SATURATION   = "1.05"
-local HDR_CONTRAST     = "2"      -- 0 = neutral
+local HDR_CONTRAST     = "0"      -- 0 = neutral
 
 local root = (mp.get_property("config-path") or "."):gsub("\\", "/")
 local hdr_path = root .. "/data/menu/sdr_to_hdr.txt"

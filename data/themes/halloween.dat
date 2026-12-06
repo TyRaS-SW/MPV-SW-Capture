@@ -1,0 +1,38 @@
+# Halloween theme.
+
+label = Halloween
+icon = 🎃
+desc = Pumpkin orange, black and slime green
+season = 10-26..11-01
+
+swatch = panel accent amber green
+
+panel = 120A04
+edge = 4D2B0C
+active = 2D1807
+card = 1D1006
+cardedge = 6E3C0F
+track = 33190A
+hi = FFF1DC
+text = F2D4AA
+dim = B88C55
+faint = 88622F
+accent = FF6A00
+blue = 9BE21F
+green = 7CFF2B
+amber = FFA31A
+btn_yellow = FF8C1A
+btn_hover = FFB84D
+btn_black = 000000
+dark_red = B22222
+close_hover = 7A0F0F
+mute_hover = B36B00
+
+art = web       dx=0  ext=40
+art = pumpkin   dx=66  ext=20
+art = bat       dx=106  ext=14  y=17  s=1.1
+art = moon      dx=148  ext=10  y=17  r=9.5
+art = bat       dx=190  ext=12  y=31  s=0.85
+art = bat       dx=228  ext=14  y=13
+art = pumpkin   dx=264  ext=15  s=0.7
+art = bat       dx=300  ext=12  y=26  s=0.8

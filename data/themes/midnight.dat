@@ -1,0 +1,43 @@
+# Midnight theme.
+
+label = Midnight
+icon = 🌙
+desc = OLED blue-black, violet accent
+
+swatch = panel accent blue amber
+
+panel = 090D16
+edge = 1B2438
+active = 151F36
+card = 0E1523
+cardedge = 24314D
+track = 19223A
+hi = F2F6FF
+text = C3CEE3
+dim = 7E8FAE
+faint = 53617D
+accent = 8B7CFF
+blue = 38BDF8
+green = 34D399
+amber = FBBF24
+btn_yellow = FBBF24
+btn_hover = F59E0B
+btn_black = 000000
+dark_red = DC2626
+close_hover = B91C1C
+mute_hover = D49A06
+
+art = crescent  dx=24  ext=13  y=24
+art = star      dx=58  ext=6  y=12  r=5.5  c=B7ACFF
+art = dot       dx=74  ext=2  y=33  r=1.1  c=FFFFFF  alpha=48
+art = planet    dx=102  ext=16  y=27
+art = star      dx=136  ext=5  y=36  r=4  c=38BDF8
+art = dot       dx=150  ext=2  y=14  r=1.2  c=E6ECFF  alpha=32
+art = comet     dx=178  ext=4  y=30
+art = star      dx=214  ext=6  y=12  r=5  c=FBBF24
+art = dot       dx=228  ext=2  y=32  r=1  c=FFFFFF  alpha=48
+art = star      dx=248  ext=5  y=35  r=3.8  c=8B7CFF
+art = star      dx=276  ext=6  y=15  r=5.5  c=38BDF8
+art = dot       dx=292  ext=2  y=28  r=1.2  c=E6ECFF  alpha=32
+art = dot       dx=312  ext=2  y=10  r=1  c=FFFFFF  alpha=64
+art = star      dx=326  ext=5  y=30  r=3.6  c=B7ACFF

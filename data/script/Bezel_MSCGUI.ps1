@@ -1,32 +1,52 @@
 # Bezel_MSCGUI.ps1 - By TyRaS-SW
-# GUI Tool for add Custom Bezel in Menu
-# EN/ES GUI - PowerShell 5+ (Windows 10/11)
+# Bezel Manager for MPV-SW-Capture - adds custom bezels to menu.conf (WPF GUI)
+# PowerShell 5+ / Windows 10-11.  Bezel list: tools\user\user-bezels.json
+# Translations: EXTAPP_<lang>.dat (keys "05_").  Active language: data\lang\OSDLang.dat
 
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-[System.Windows.Forms.Application]::EnableVisualStyles()
-[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+# WPF needs an STA thread
+if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    $staError = $null
+    if ($PSCommandPath) {
+        try {
+            $relaunch = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "' + $PSCommandPath + '"'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $relaunch -ErrorAction Stop
+            exit
+        } catch { $staError = $_.Exception.Message }
+    } else {
+        $staError = 'The script path is unknown (run it from a .ps1 file).'
+    }
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show(
+        "Could not relaunch the tool in STA mode (required by the WPF window).`r`n`r`n$staError`r`n`r`nStart it manually with: powershell.exe -STA -File <script path>",
+        'Bezel Manager', 'OK', 'Error') | Out-Null
+    exit 1
+}
+
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+
+# Single UTF-8 (no BOM) encoder used for every file this script writes
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 # ============================================================
-#  APPMODELID (to show icon in taskbar)
+#  APPMODELID (taskbar icon grouping)
 # ============================================================
-Add-Type @"
+$script:AppUserModelID = "TyRaS.MPVSWCapture.BezelManager"
+try {
+    Add-Type -ErrorAction Stop -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-
 public static class TaskbarAppId {
     [DllImport("shell32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 }
 "@
-
-$script:AppUserModelID = "TyRaS.MPVSWCapture.BezelManager"
-try {
     [TaskbarAppId]::SetCurrentProcessExplicitAppUserModelID($script:AppUserModelID) | Out-Null
 } catch {}
 
 # ============================================================
-#  ROBUST PATH DETECTION (works from data/script)
+#  ROBUST PATH DETECTION
 # ============================================================
 function Get-ScriptDir {
     try { if ($PSCommandPath) { return (Split-Path -Parent $PSCommandPath) } } catch {}
@@ -36,61 +56,149 @@ function Get-ScriptDir {
 
 function Get-RootDir {
     $scriptDir = Get-ScriptDir
-    # Si el script está en data/script, subimos dos niveles para obtener la raíz
     if ((Split-Path $scriptDir -Leaf) -eq 'script' -and (Split-Path (Split-Path $scriptDir -Parent) -Leaf) -eq 'data') {
-        $root = Split-Path -Parent (Split-Path -Parent $scriptDir)
-        return $root
+        return Split-Path -Parent (Split-Path -Parent $scriptDir)
     }
-    # Fallback: usar el directorio del script como raíz (para compatibilidad)
     return $scriptDir
 }
 
-# --- CORRECTED PATHS: JSON and log go directly into tools/ ---
 $script:RootDir = Get-RootDir
-$script:ScriptDir = Get-ScriptDir  # Should be data/script
 $script:ToolsDir = Join-Path $script:RootDir "tools"
-$script:ManagerDir = $script:ToolsDir   # No subfolder, JSON and log in tools/
+$script:ManagerDir = Join-Path $script:ToolsDir "user"
 $script:BezelsDir = Join-Path $script:RootDir "bezels"
 $script:MenuConfPath = Join-Path $script:RootDir "menu.conf"
 $script:JsonPath = Join-Path $script:ManagerDir "user-bezels.json"
-$script:LogPath = Join-Path $script:ManagerDir "bezel_manager_debug.log"
-$script:CurrentLang = 'EN'
-$script:CurrentEditBid = $null
 
 # ============================================================
-#  LANGUAGE PERSISTENCE (shared with other tools)
+#  APP ICON  (data\icon\bezelmsc.ico)
 # ============================================================
-$script:LangFilePath = Join-Path $script:RootDir "data\script\GUILang.dat"
+$script:IconPath = Join-Path $script:RootDir "data\icon\bezelmsc.ico"
 
-function Load-GUILanguage {
-    if (Test-Path $script:LangFilePath) {
+# Returns the frame closest to 32x32 (crisp for both the 18px title-bar image
+# and the 24/32px taskbar slot), or $null if the file is missing / unreadable.
+function Get-AppIcon {
+    if (-not (Test-Path -LiteralPath $script:IconPath)) { return $null }
+    try {
+        $stream = [System.IO.File]::OpenRead($script:IconPath)
         try {
-            $content = Get-Content $script:LangFilePath -Encoding UTF8 -Raw
-            $content = $content.Trim().ToUpper()
-            if ($content -eq "EN" -or $content -eq "ES") {
-                return $content
-            }
-        } catch {}
+            $decoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder (
+                $stream,
+                [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,
+                [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+            )
+            $frames = @($decoder.Frames)
+            if ($frames.Count -eq 0) { return $null }
+            $best = $frames | Sort-Object { [math]::Abs($_.PixelWidth - 32) } | Select-Object -First 1
+            if ($best.CanFreeze) { $best.Freeze() }
+            return $best
+        } finally {
+            $stream.Dispose()
+        }
+    } catch {
+        return $null
     }
-    # Si no existe o es inválido, devolver "EN" y crear el archivo
-    Save-GUILanguage "EN"
-    return "EN"
 }
 
-function Save-GUILanguage([string]$lang) {
-    $dir = Split-Path -Parent $script:LangFilePath
-    if (-not (Test-Path $dir)) {
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+# ============================================================
+#  LANGUAGE (EXTAPP_xx.dat system, prefix "05_")
+# ============================================================
+$script:LangDir      = Join-Path $script:RootDir "data\lang"
+$script:OSDLangFile  = Join-Path $script:LangDir "OSDLang.dat"
+$script:LangListFile = Join-Path $script:LangDir "language_list.dat"
+$script:LangPrefix   = "EXTAPP"
+$script:LangDict     = @{}
+$script:CurrentLang  = "en"
+
+function Get-CurrentLanguage {
+    if (-not (Test-Path $script:OSDLangFile)) { return "en" }
+    try {
+        $content = [System.IO.File]::ReadAllText($script:OSDLangFile, [System.Text.Encoding]::UTF8)
+        $content = $content.Trim().TrimStart([char]0xFEFF)
+        if ($content -eq "") { return "en" }
+        return $content
+    } catch { return "en" }
+}
+
+function Set-CurrentLanguage {
+    param([string]$Lang)
+    try {
+        if (-not (Test-Path $script:LangDir)) { New-Item -ItemType Directory -Path $script:LangDir -Force | Out-Null }
+        [System.IO.File]::WriteAllText($script:OSDLangFile, $Lang, $script:Utf8NoBom)
+        return $true
+    } catch { return $false }
+}
+
+function Get-AvailableLanguages {
+    $defaults = @("en")
+    if (-not (Test-Path $script:LangListFile)) { return $defaults }
+    $langs = @()
+    try {
+        foreach ($line in [System.IO.File]::ReadAllLines($script:LangListFile, [System.Text.Encoding]::UTF8)) {
+            $clean = $line.Trim().TrimStart([char]0xFEFF)
+            if ($clean -ne "" -and -not $clean.StartsWith("#")) { $langs += $clean }
+        }
+    } catch { }
+    if ($langs.Count -eq 0) { return $defaults }
+    return $langs
+}
+
+function Load-LangDict {
+    param([string]$Lang)
+    $script:LangDict = @{}
+    foreach ($l in @($Lang, "en")) {
+        $file = Join-Path $script:LangDir ($script:LangPrefix + "_" + $l + ".dat")
+        if (-not (Test-Path $file)) { continue }
+        try {
+            $content = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+            foreach ($line in ($content -split "`r?`n")) {
+                $line = $line.Trim().TrimStart([char]0xFEFF)
+                if ($line -eq "" -or $line.StartsWith("#")) { continue }
+                $eq = $line.IndexOf("=")
+                if ($eq -lt 1) { continue }
+                $k = $line.Substring(0, $eq).Trim()
+                $v = $line.Substring($eq + 1).Trim()
+                # the .dat files may write line breaks as PowerShell escapes
+                $v = $v.Replace('`r`n', "`r`n").Replace('`n', "`n")
+                if (-not $script:LangDict.ContainsKey($k)) { $script:LangDict[$k] = $v }
+            }
+        } catch { }
     }
-    $content = if ($lang -eq "EN") { "en" } else { "es" }
-    [System.IO.File]::WriteAllText($script:LangFilePath, $content, [System.Text.Encoding]::UTF8)
+}
+
+# Auto-prefixes keys with "05_" if they don't already have a numeric prefix.
+# Fallback chain: "05_<Key>" -> "shared_<Key>" -> "SHARED_<Key>" -> "<Key>" -> raw key.
+function T {
+    param([string]$Key)
+    $LookupKey = if ($Key -match '^\d\d_') { $Key } else { "05_$Key" }
+    if ($script:LangDict.ContainsKey($LookupKey)) { return $script:LangDict[$LookupKey] }
+    if ($LookupKey -match '^\d\d_(.+)$') {
+        $base = $Matches[1]
+        foreach ($k in @("shared_$base", "SHARED_$base", $base, $Key)) {
+            if ($script:LangDict.ContainsKey($k)) { return $script:LangDict[$k] }
+        }
+    }
+    return $Key
+}
+
+function TF([string]$Key, [object[]]$a) {
+    $fmt = T $Key
+    try { return [string]::Format($fmt, $a) } catch { return $fmt }
+}
+
+# Group display name: tries "05_Group<KEY>" in the .dat file, falls back to the
+# hardcoded English name if no translation is provided.
+function Get-GroupDisplayName($g) {
+    $lookupKey = "05_Group$($g.Key)"
+    $val = T $lookupKey
+    if ($val -eq $lookupKey) { return $g.EN }
+    return $val
 }
 
 # ============================================================
 #  ENSURE DIRECTORIES
 # ============================================================
 function Ensure-Dirs {
-    foreach ($p in @($script:BezelsDir, $script:ToolsDir)) {
+    foreach ($p in @($script:BezelsDir, $script:ToolsDir, $script:ManagerDir)) {
         if (-not (Test-Path -LiteralPath $p)) {
             New-Item -ItemType Directory -Path $p -Force | Out-Null
         }
@@ -99,67 +207,48 @@ function Ensure-Dirs {
 Ensure-Dirs
 
 # ============================================================
-#  FORM ICON (prioritizes data\icon\bezelmsc.ico)
-# ============================================================
-function Get-AppIcon {
-    try {
-        $customIconPath = Join-Path $script:RootDir "data\icon\bezelmsc.ico"
-        if (Test-Path -LiteralPath $customIconPath) {
-            return New-Object System.Drawing.Icon($customIconPath)
-        }
-    } catch {}
-
-    try {
-        $exePath = [System.Windows.Forms.Application]::ExecutablePath
-        if ($exePath -and (Test-Path -LiteralPath $exePath)) {
-            return [System.Drawing.Icon]::ExtractAssociatedIcon($exePath)
-        }
-    } catch {}
-
-    return $null
-}
-
-# ============================================================
-#  GROUPS, LANGUAGES, AND CORE LOGIC (unchanged)
+#  GROUPS (display names come from translation; EN is the fallback)
 # ============================================================
 $script:Groups = @(
-    @{ Key='PERSONAL'; EN='Custom / Manual (Personal)'; ES='Personalizado / Manual (Personal)'; X=''; Y=''; W=''; H='' },
-    @{ Key='NES'; EN='NES (Famicom)'; ES='NES (Famicom)'; X='302'; Y='28'; W='1316'; H='1026' },
-    @{ Key='SNES'; EN='SNES / GEN (Megadrive)'; ES='SNES / GEN (Megadrive)'; X='298'; Y='36'; W='1322'; H='1008' },
-    @{ Key='GB'; EN='GB / GBC'; ES='GB / GBC'; X='398'; Y='36'; W='1124'; H='1008' },
-    @{ Key='GBA'; EN='GBA'; ES='GBA'; X='240'; Y='60'; W='1440'; H='960' },
-    @{ Key='N64'; EN='N64 / GC'; ES='N64 / GC'; X='240'; Y='0'; W='1440'; H='1080' }
+    @{ Key='PERSONAL'; EN='Custom / Manual (Personal)'; X=''; Y=''; W=''; H='' },
+    @{ Key='NES'; EN='NES (Famicom)'; X='302'; Y='28'; W='1316'; H='1026' },
+    @{ Key='SNES'; EN='SNES / GEN (Megadrive)'; X='298'; Y='36'; W='1322'; H='1008' },
+    @{ Key='GB'; EN='GB / GBC'; X='398'; Y='36'; W='1124'; H='1008' },
+    @{ Key='GBA'; EN='GBA'; X='240'; Y='60'; W='1440'; H='960' },
+    @{ Key='N64'; EN='N64 / GC'; X='240'; Y='0'; W='1440'; H='1080' }
 )
 
-$script:Lang = @{
-EN = @{
-Title='MPV-SW-Capture - Bezel Manager'; Header='Create and manage your Bezels.'; LangLabel='GUI Language';
-Files='Paths'; FilesNote='Program stays in tools. Data, log and backup go to tools\. Copied PNG bezels still go to the root bezels folder.';
-Root='Root folder'; Tools='Tools folder'; Manager='Tools folder (data)'; Bezels='Root bezels folder'; Menu='menu.conf'; Json='user-bezels.json'; Backup='menu.conf.bak'; Log='bezel_manager_debug.log';
-List='Saved Bezels'; ListHint='Manage multiple Bezels using Mouse/Keyboard and the buttons below.'; Editor='Bezel editor'; Name='Display name'; Png='PNG file'; Browse='Browse PNG...'; Copy='Copy PNG to root bezels folder'; Group='Group'; Preset='Preset coords'; X='X'; Y='Y'; W='Width'; H='Height';
-Add='Add new'; Update='Update selected'; Delete='Delete selected'; DeleteSelected='Delete selected'; Clear='Clear form'; Apply='Apply to menu.conf'; RestoreBase='Delete Bezels in menu.conf'; RestoreBaseES='Delete Bezels in menu.conf'; Reload='Reload list'; Import='Import other user-bezels.json'; EnableSelected='Enable selected'; DisableSelected='Disable selected'; CheckPngs='Check PNGs'; PresetGroup='Group preset'; PresetCustom='Custom / Manual'; EnableBezel='Enable Bezel'; JsonFilter='JSON files (*.json)|*.json'; RestoreTitle='MPV-SW-Capture - Bezel Manager'; StatusReady='Ready.';
-MsgName='Please enter a Bezel name.'; MsgPng='Please choose a valid PNG file.'; MsgNums='X, Y, Width and Height must be valid integers.'; MsgMenu='menu.conf not found in root folder.'; MsgSelect='Please select a Bezel from the list first.'; MsgSelectDelete='To delete a Bezel, select one from the list.'; MsgSelectEnable='You have to select a Bezel to enable it.'; MsgSelectDisable='You have to select a Bezel to disable it.'; MsgSelectDeleteMulti='You have to select at least one Bezel to delete it.'; MsgAdded='Bezel added.'; MsgUpdated='Bezel updated.'; MsgDeleted='Bezel deleted.'; MsgDeletedMulti='Selected Bezels deleted.'; MsgEnabledMulti='Selected Bezels enabled.'; MsgDisabledMulti='Selected Bezels disabled.'; MsgApplied='menu.conf updated successfully.'; MsgNoBezels='No Bezels saved. PERSONAL block removed if present.'; MsgCopied='PNG copied to:'; MsgLoad='Data reloaded.'; MsgConfirmDelete='Delete selected Bezel?'; MsgConfirmDeleteMulti='Are you sure you want to delete the selected Bezels?'; MsgConfirmTitle='Confirm'; MsgConfirmDeleteTitle='Confirm delete'; MsgRestoreBaseDone='All BID Bezels and PERSONAL menu entries were removed from menu.conf.'; MsgImportDisabled='Imported Bezels disabled by default.'; MsgImportInvalid='Invalid user-bezels.json: missing bezels array.'; MsgPngCheckOk='PNG check complete. All PNGs found.'; MsgPngMissing='WARNING: missing PNG file: '; MsgSectionBezelsMissing='BEZELS section was not found.'; MsgClearLineMissing='Clear Bezels / Borrar Marcos line was not found.'; OpenFilter='PNG files (*.png)|*.png'
-};
-ES = @{
-Title='MPV-SW-Capture - Administrador de Marcos'; Header='Crea y administra tus Marcos.'; LangLabel='Idioma del GUI';
-Files='Rutas'; FilesNote='El programa queda en tools. Los datos, log y backup van a tools\. Los PNG copiados van a la carpeta bezels de la raiz.';
-Root='Carpeta raiz'; Tools='Carpeta tools'; Manager='Carpeta tools (datos)'; Bezels='Carpeta de los Marcos de la raiz'; Menu='menu.conf'; Json='user-bezels.json'; Backup='menu.conf.bak'; Log='bezel_manager_debug.log';
-List='Marcos guardados'; ListHint='Administra multiples Marcos usando Mouse/Teclado y los botones de abajo.'; Editor='Editor de Marco'; Name='Nombre visible'; Png='Archivo PNG'; Browse='Buscar PNG...'; Copy='Copiar PNG a la carpeta bezels de la raiz'; Group='Grupo'; Preset='Coordenadas preset'; X='X'; Y='Y'; W='Ancho'; H='Alto';
-Add='Agregar nuevo'; Update='Actualizar seleccionado'; Delete='Eliminar seleccionado'; DeleteSelected='Eliminar seleccionados'; Clear='Limpiar formulario'; Apply='Aplicar a menu.conf'; RestoreBase='Delete Bezels in menu.conf'; RestoreBaseES='Borrar Marcos en menu.conf'; Reload='Recargar lista'; Import='Importar otro user-bezels.json'; EnableSelected='Habilitar seleccionados'; DisableSelected='Deshabilitar seleccionados'; CheckPngs='Comprobar PNGs'; PresetGroup='Preset del grupo'; PresetCustom='Personalizado / Manual'; EnableBezel='Habilitar Marco'; JsonFilter='Archivos JSON (*.json)|*.json'; RestoreTitle='MPV-SW-Capture - Administrador de Marcos'; StatusReady='Listo.';
-MsgName='Por favor escribe un nombre para el bezel.'; MsgPng='Por favor elige un archivo PNG valido.'; MsgNums='X, Y, Ancho y Alto deben ser enteros validos.'; MsgMenu='No se encontro menu.conf en la carpeta raiz.'; MsgSelect='Por favor selecciona un bezel de la lista primero.'; MsgSelectDelete='Para borrar un Marco, selecciona un Marco del listado.'; MsgSelectEnable='Tienes que seleccionar un Marco para poder activarlo.'; MsgSelectDisable='Tienes que seleccionar un Marco para poder desactivarlo.'; MsgSelectDeleteMulti='Tienes que seleccionar al menos un Marco para poder borrarlo.'; MsgAdded='Marco agregado.'; MsgUpdated='Marco actualizado.'; MsgDeleted='Marco eliminado.'; MsgDeletedMulti='Marcos seleccionados eliminados.'; MsgEnabledMulti='Marcos seleccionados activados.'; MsgDisabledMulti='Marcos seleccionados desactivados.'; MsgApplied='menu.conf actualizado correctamente.'; MsgNoBezels='No hay Marcos guardados. El bloque PERSONAL se elimina si existe.'; MsgCopied='PNG copiado a:'; MsgLoad='Datos recargados.'; MsgConfirmDelete='Deseas eliminar el Marco seleccionado?'; MsgConfirmDeleteMulti='Deseas eliminar los Marcos seleccionados?'; MsgConfirmTitle='Confirmar'; MsgConfirmDeleteTitle='Confirmar borrado'; MsgRestoreBaseDone='Se quitaron todos los Marcos BID y el menu PERSONAL del menu.conf.'; MsgImportDisabled='Los Marcos importados quedaron desactivados por defecto.'; MsgImportInvalid='user-bezels.json invalido: falta el arreglo Marcos.'; MsgPngCheckOk='Comprobacion de PNGs completa. Todos los PNGs fueron encontrados.'; MsgPngMissing='ADVERTENCIA: falta el archivo PNG: '; MsgSectionBezelsMissing='No se encontro la seccion BEZELS.'; MsgClearLineMissing='No se encontro la linea Clear Bezels / Borrar Marcos.'; OpenFilter='Archivos PNG (*.png)|*.png'
-}
-}
-
-function T([string]$Key) { $script:Lang[$script:CurrentLang][$Key] }
-function Write-Log([string]$Msg) { }
-
+# ============================================================
+#  DATA (JSON)
+# ============================================================
 function New-DefaultData { @{ bezels = @() } }
+
+function Write-DataFile($Data) {
+    # Write to a temporary file first so an interrupted write cannot leave a half-written JSON
+    $tmp = $script:JsonPath + '.tmp'
+    [IO.File]::WriteAllText($tmp, ($Data | ConvertTo-Json -Depth 6), $script:Utf8NoBom)
+    Move-Item -LiteralPath $tmp -Destination $script:JsonPath -Force -ErrorAction Stop
+}
+
+# The bezel list could not be read: keep the damaged file (never overwrite it) and start a new empty list
+function Reset-DamagedData([string]$Reason) {
+    $backup = $script:JsonPath + '.corrupt_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+    try {
+        Move-Item -LiteralPath $script:JsonPath -Destination $backup -Force -ErrorAction Stop
+    } catch {
+        throw ('Could not read ' + $script:JsonPath + ' and could not back it up: ' + $_.Exception.Message)
+    }
+    $d = New-DefaultData
+    Write-DataFile $d
+    [System.Windows.MessageBox]::Show((TF 'MsgDataCorrupt' @($backup, $Reason)), (T 'Title'), [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+    return $d
+}
+
 function Load-Data {
     Ensure-Dirs
     if(-not (Test-Path -LiteralPath $script:JsonPath)) {
         $d = New-DefaultData
-        [IO.File]::WriteAllText($script:JsonPath, ($d | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-        Write-Log ('Load-Data created new json')
+        Write-DataFile $d
         return $d
     }
     try {
@@ -167,20 +256,25 @@ function Load-Data {
         if([string]::IsNullOrWhiteSpace($raw)){ return (New-DefaultData) }
         $d = $raw | ConvertFrom-Json
         if($null -eq $d.bezels){ $d.bezels = @() }
-        foreach($b in @($d.bezels)) { if($b.PSObject.Properties['sourcePath']) { $b.PSObject.Properties.Remove('sourcePath') }; if(-not $b.PSObject.Properties['enabled']) { Add-Member -InputObject $b -NotePropertyName enabled -NotePropertyValue $true } }
-        Write-Log ('Load-Data OK. Bezels ' + @($d.bezels).Count)
+        foreach($b in @($d.bezels)) {
+            if($b.PSObject.Properties['sourcePath']) { $b.PSObject.Properties.Remove('sourcePath') }
+            if(-not $b.PSObject.Properties['enabled']) { Add-Member -InputObject $b -NotePropertyName enabled -NotePropertyValue $true }
+        }
         return $d
     } catch {
-        Write-Log ('Load-Data error: ' + $_.Exception.Message)
-        return (New-DefaultData)
+        return (Reset-DamagedData $_.Exception.Message)
     }
 }
+
 function Save-Data($Data) {
     Ensure-Dirs
-    foreach($b in @($Data.bezels)) { if($b.PSObject.Properties['sourcePath']) { $b.PSObject.Properties.Remove('sourcePath') }; if(-not $b.PSObject.Properties['enabled']) { Add-Member -InputObject $b -NotePropertyName enabled -NotePropertyValue $true } }
-    [IO.File]::WriteAllText($script:JsonPath, ($Data | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    Write-Log ('Save-Data OK. total ' + @($Data.bezels).Count)
+    foreach($b in @($Data.bezels)) {
+        if($b.PSObject.Properties['sourcePath']) { $b.PSObject.Properties.Remove('sourcePath') }
+        if(-not $b.PSObject.Properties['enabled']) { Add-Member -InputObject $b -NotePropertyName enabled -NotePropertyValue $true }
+    }
+    Write-DataFile $Data
 }
+
 function Get-HighestExistingBidNumber {
     $max = 0
     try {
@@ -195,36 +289,71 @@ function Get-HighestExistingBidNumber {
     } catch {}
     return $max
 }
+
 function Get-NextBid {
     $n = (Get-HighestExistingBidNumber) + 1
     if($n -lt 1) { $n = 1 }
-    $bid = 'BID' + $n
-    Write-Log ('Get-NextBID ' + $bid)
-    $bid
+    return ('BID' + $n)
 }
+
+# Copies a PNG into bezels\. A different image with the same name is never overwritten:
+# the copy gets a numbered name (name_1.png). The same image is reused instead of copied again.
 function Copy-PngToBezels([string]$SourcePath) {
     Ensure-Dirs
     $resolved = (Resolve-Path -LiteralPath $SourcePath).Path
     $srcDir = Split-Path -Parent $resolved
-    if($srcDir.TrimEnd('\\') -ieq $script:BezelsDir.TrimEnd('\\')) {
-        return @{ Copied=$false; FileName=[IO.Path]::GetFileName($resolved); FullPath=$resolved }
+    $fileName = [IO.Path]::GetFileName($resolved)
+    if($srcDir.TrimEnd('\') -ieq $script:BezelsDir.TrimEnd('\')) {
+        return @{ Copied=$false; FileName=$fileName; FullPath=$resolved }
     }
-    $destName = [IO.Path]::GetFileName($resolved)
-    $destPath = Join-Path $script:BezelsDir $destName
-    Copy-Item -LiteralPath $resolved -Destination $destPath -Force
-    Write-Log ('PNG copied/replaced to ' + $destPath)
-    @{ Copied=$true; FileName=$destName; FullPath=$destPath }
+    $base = [IO.Path]::GetFileNameWithoutExtension($fileName)
+    $ext = [IO.Path]::GetExtension($fileName)
+    $srcHash = $null
+    $destName = $fileName
+    $n = 0
+    while($true) {
+        $destPath = Join-Path $script:BezelsDir $destName
+        if(-not (Test-Path -LiteralPath $destPath)) { break }
+        if($null -eq $srcHash) { $srcHash = (Get-FileHash -LiteralPath $resolved -Algorithm SHA256).Hash }
+        if((Get-FileHash -LiteralPath $destPath -Algorithm SHA256).Hash -eq $srcHash) {
+            return @{ Copied=$false; FileName=$destName; FullPath=$destPath }
+        }
+        $n++
+        $destName = $base + '_' + $n + $ext
+    }
+    Copy-Item -LiteralPath $resolved -Destination $destPath -ErrorAction Stop
+    return @{ Copied=$true; FileName=$destName; FullPath=$destPath }
 }
 
-# Builds a menu.conf line for a bezel. The indent level (in tabs) depends
-# on where the bezel lives in the hierarchical structure:
-#   * 3 tabs -> inside an NSO sub-header (NES / Famicom, GB / GBC, ...)
-#   * 2 tabs -> directly under a top-level header like PERSONAL
+# ============================================================
+#  MENU.CONF LOGIC
+# ============================================================
 function Make-BezelLine($B, [int]$IndentLevel = 3) {
-    $tabs = ''
-    for($k = 0; $k -lt $IndentLevel; $k++) { $tabs += "`t" }
-    $tabs + $B.name + "`tscript-message toggle-bezel `"" + $B.png + "`" `"" + $B.bid + "`" " + $B.x + ' ' + $B.y + ' ' + $B.w + ' ' + $B.h + " ; show-text `"" + $B.name + "`"`tchecked=get(`"user-data/active_bezel`")==`"" + $B.bid + "`""
+    $tabs = "`t" * $IndentLevel
+    $cmd = 'script-message toggle-bezel "' + $B.png + '" "' + $B.bid + '" ' + $B.x + ' ' + $B.y + ' ' + $B.w + ' ' + $B.h
+    $show = 'show-text "' + $B.name + '"'
+    $checked = 'checked=get("user-data/active_bezel")=="' + $B.bid + '"'
+    return ($tabs + $B.name + "`t" + $cmd + ' ; ' + $show + "`t" + $checked)
 }
+
+# menu.conf is read and written without BOM and keeps its original line endings
+function Read-MenuConf {
+    $raw = [IO.File]::ReadAllText($script:MenuConfPath, $script:Utf8NoBom)
+    $newLine = if($raw.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $endsWithNewLine = $raw.EndsWith("`n")
+    $lines = @($raw -split "`r?`n")
+    if($endsWithNewLine -and $lines.Count -gt 1 -and $lines[$lines.Count - 1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) }
+    return @{ Lines = [string[]]$lines; NewLine = $newLine; EndsWithNewLine = $endsWithNewLine }
+}
+
+# One backup copy (tools\user\menu.conf.bak) is made before every change to menu.conf
+function Write-MenuConf($Lines, [string]$NewLine, [bool]$EndsWithNewLine) {
+    Copy-Item -LiteralPath $script:MenuConfPath -Destination (Join-Path $script:ManagerDir 'menu.conf.bak') -Force -ErrorAction Stop
+    $text = (@($Lines) -join $NewLine)
+    if($EndsWithNewLine) { $text += $NewLine }
+    [IO.File]::WriteAllText($script:MenuConfPath, $text, $script:Utf8NoBom)
+}
+
 function Remove-AllBidLines([string[]]$Lines) {
     $result = New-Object System.Collections.Generic.List[string]
     foreach($line in $Lines) {
@@ -234,54 +363,15 @@ function Remove-AllBidLines([string[]]$Lines) {
         if($line -match '^# ---- END PERSONAL ----$') { continue }
         [void]$result.Add($line)
     }
-    return (Normalize-BezelSpacing $result.ToArray())
+    return $result.ToArray()
 }
 
 function Clear-CustomBezelsFromMenuConf {
     if(-not (Test-Path -LiteralPath $script:MenuConfPath)) { throw (T 'MsgMenu') }
-    Ensure-Dirs
-    $lines = [IO.File]::ReadAllLines($script:MenuConfPath, [Text.Encoding]::UTF8)
-    $lines = Remove-AllBidLines $lines
-    $lines = Normalize-BezelSpacing $lines
-    $lines = Collapse-BlankLinesBeforeClearBezel $lines
-    [IO.File]::WriteAllLines($script:MenuConfPath, $lines, [Text.Encoding]::UTF8)
-    Write-Log ('Clear-CustomBezelsFromMenuConf OK')
-}
-
-function Remove-ExistingBidLines([string[]]$Lines, $Bezels) {
-    $bidSet = @{}
-    foreach($b in @($Bezels)) {
-        if($b.bid) { $bidSet[[string]$b.bid] = $true }
-    }
-    $result = New-Object System.Collections.Generic.List[string]
-    for($i=0; $i -lt $Lines.Count; $i++) {
-        $line = $Lines[$i]
-        $skip = $false
-        foreach($bid in $bidSet.Keys) {
-            if($line -match ('toggle-bezel.+"' + [regex]::Escape($bid) + '"')) {
-                $skip = $true
-                break
-            }
-        }
-        if(-not $skip) { [void]$result.Add($line) }
-    }
-    return $result.ToArray()
-}
-function Get-ClearBezelLine([string[]]$Block) {
-    foreach($line in $Block) {
-        if($line -match 'clear-bezel silent') { return $line }
-    }
-    return "`t🧹 Clear Bezels`tscript-message clear-bezel silent ; show-text `"Bezels Cleared`"`tchecked=get(`"user-data/active_bezel`")==`"none`""
-}
-
-# The BEZELS block is now a hierarchical structure: NSO contains sub-headers
-# (NES / Famicom, SNES / Genesis, GB / GBC, GBA, N64 / GC) and each sub-header
-# owns its own set of cards. The old flat-list normalize algorithm would
-# corrupt this layout, so spacing is now handled directly by Apply-MenuConf
-# and Collapse-BlankLinesBeforeClearBezel. This function is a passthrough
-# kept for backward compatibility with the remaining callers.
-function Normalize-BezelSpacing([string[]]$Lines) {
-    return $Lines
+    $mc = Read-MenuConf
+    $lines = @(Remove-AllBidLines $mc.Lines)
+    $lines = @(Collapse-BlankLinesBeforeClearBezel $lines)
+    Write-MenuConf $lines $mc.NewLine $mc.EndsWithNewLine
 }
 
 function Collapse-BlankLinesBeforeClearBezel([string[]]$Lines) {
@@ -301,61 +391,45 @@ function Collapse-BlankLinesBeforeClearBezel([string[]]$Lines) {
     return $result.ToArray()
 }
 
-function Remove-PersonalBlock([string[]]$Lines) {
-    $result = New-Object System.Collections.Generic.List[string]
-    foreach($line in $Lines) {
-        if($line -match '^\s*PERSONAL\s+disabled=true$') { continue }
-        if($line -match 'toggle-bezel.+"BID\d+"') { }
-        [void]$result.Add($line)
+# The BEZELS menu header is a top-level line (no indentation). The old loose match is the fallback.
+function Find-BezelsHeaderIndex([string[]]$Lines) {
+    for($i = 0; $i -lt $Lines.Count; $i++) {
+        if($Lines[$i] -match '^\S.*(BEZELS|MARCOS)') { return $i }
     }
-    return $result.ToArray()
+    for($i = 0; $i -lt $Lines.Count; $i++) {
+        if($Lines[$i] -match 'BEZELS|MARCOS') { return $i }
+    }
+    return -1
 }
 
-# Finds where in menu.conf the bezels of a given group should be inserted.
-# Each group (NES, SNES, GB, GBA, N64) maps to a sub-header inside the
-# NSO block. Sub-headers sit at exactly 2 tabs.
-#
-# Returns the line index right after the last card belonging to that
-# sub-header, or -1 if the sub-header can't be found.
+# Returns the line index where a new bezel of the group goes (right after the last item of the group's
+# section inside the BEZELS > NSO menu), or -1 when the section is not found.
+# The BEZELS menu ends at the next top-level line (e.g. the WINDOW menu).
 function Find-SectionInsertIndex([string[]]$Lines, [string]$GroupKey) {
-    $bezelHeader = -1
-    for($i = 0; $i -lt $Lines.Count; $i++) {
-        if($Lines[$i] -match 'BEZELS|MARCOS') { $bezelHeader = $i; break }
-    }
+    $bezelHeader = Find-BezelsHeaderIndex $Lines
     if($bezelHeader -lt 0) { return -1 }
-
-    $key = ''
-    switch($GroupKey) {
-        'NES'   { $key = 'NES'  }
-        'SNES'  { $key = 'SNES' }
-        'GB'    { $key = 'GB'   }
-        'GBA'   { $key = 'GBA'  }
-        'N64'   { $key = 'N64'  }
+    $key = switch($GroupKey) {
+        'NES'   { 'NES'  }
+        'SNES'  { 'SNES' }
+        'GB'    { 'GB'   }
+        'GBA'   { 'GBA'  }
+        'N64'   { 'N64'  }
         default { return -1 }
     }
-
-    # Match exactly 2 tabs, then the group key as a standalone word.
-    # This skips cards at 3 tabs and doesn't confuse "NES" with "SNES".
     $subHeaderPattern = "^\t\t" + [regex]::Escape($key) + "\b"
-
     $section = -1
     for($i = $bezelHeader + 1; $i -lt $Lines.Count; $i++) {
+        if($Lines[$i] -match '^\S') { break }
         if($Lines[$i] -match $subHeaderPattern) { $section = $i; break }
-        if($i -gt $bezelHeader + 1 -and $Lines[$i] -match '▶WINDOW◀') { break }
     }
     if($section -lt 0) { return -1 }
-
-    # Walk forward until we hit a sibling sub-header (2 tabs), a top-level
-    # item (1 tab, like PERSONAL or Clear Bezels), the Clear Bezels line,
-    # or the WINDOW section. Insertion point is right after the last
-    # non-blank line of the current section.
     $lastContent = $section
     for($i = $section + 1; $i -lt $Lines.Count; $i++) {
         $line = $Lines[$i]
-        if($line -match '▶WINDOW◀') { break }
+        if($line -match '^\S') { break }
         if($line -match 'Clear Bezels|Borrar Marcos') { break }
-        if($line -match '^\t\t\S') { break }  # next sub-header
-        if($line -match '^\t\S')   { break }  # top-level item
+        if($line -match '^\t\t\S') { break }
+        if($line -match '^\t\S')   { break }
         if(-not [string]::IsNullOrWhiteSpace($line)) { $lastContent = $i }
     }
     return ($lastContent + 1)
@@ -364,21 +438,15 @@ function Find-SectionInsertIndex([string[]]$Lines, [string]$GroupKey) {
 function Apply-MenuConf($Bezels) {
     if(-not (Test-Path -LiteralPath $script:MenuConfPath)){ throw (T 'MsgMenu') }
     Ensure-Dirs
-    $lines = [IO.File]::ReadAllLines($script:MenuConfPath, [Text.Encoding]::UTF8)
-    Write-Log ('Apply start. Path ' + $script:MenuConfPath + ' Bezels ' + @($Bezels).Count)
-    $hasBezelsHeader = $false
-    foreach($line in $lines){ if($line -match 'BEZELS|MARCOS'){ $hasBezelsHeader = $true; break } }
-    if(-not $hasBezelsHeader){ throw (T 'MsgSectionBezelsMissing') }
-    $lines = Remove-PersonalBlock $lines
-    $lines = Remove-ExistingBidLines $lines $Bezels
-
-    # Every BID line for a bezel in the JSON has been stripped, enabled or
-    # not. From this point on we only care about the enabled ones, since
-    # those are the ones that should end up in menu.conf.
+    $mc = Read-MenuConf
+    $lines = $mc.Lines
+    if((Find-BezelsHeaderIndex $lines) -lt 0){ throw (T 'MsgSectionBezelsMissing') }
+    # Remove every custom bezel line (BIDn) first, so bezels deleted from the list do not stay in menu.conf
+    $lines = @(Remove-AllBidLines $lines)
     $Bezels = @($Bezels | Where-Object { $_.enabled -ne $false })
-
+    $knownGroups = @('N64','GBA','GB','SNES','NES')
     $personal = New-Object System.Collections.ArrayList
-    foreach($gk in @('N64','GBA','GB','SNES','NES')) {
+    foreach($gk in $knownGroups) {
         $groupBezels = @($Bezels | Where-Object { $_.group -eq $gk })
         if(@($groupBezels).Count -eq 0){ continue }
         $idx = Find-SectionInsertIndex $lines $gk
@@ -402,7 +470,10 @@ function Apply-MenuConf($Bezels) {
         $insert += ''
         $lines = @($before + $insert + $after)
     }
-    foreach($b in @($Bezels | Where-Object { $_.group -eq 'PERSONAL' -or [string]::IsNullOrWhiteSpace($_.group) })) { [void]$personal.Add($b) }
+    # PERSONAL: bezels of the PERSONAL group, without group, or with a group this tool does not know
+    foreach($b in $Bezels) {
+        if($knownGroups -notcontains [string]$b.group) { [void]$personal.Add($b) }
+    }
     if($personal.Count -gt 0) {
         $clearIdx = -1
         for($i=0; $i -lt $lines.Count; $i++) { if($lines[$i] -match 'clear-bezel silent'){ $clearIdx = $i; break } }
@@ -416,256 +487,553 @@ function Apply-MenuConf($Bezels) {
         if($clearIdx -lt $lines.Count){ $after = $lines[$clearIdx..($lines.Count-1)] }
         $lines = @($before + $block + $after)
     }
-    $lines = Normalize-BezelSpacing $lines
-    $lines = Collapse-BlankLinesBeforeClearBezel $lines
-    [IO.File]::WriteAllLines($script:MenuConfPath, $lines, [Text.UTF8Encoding]::new($false))
-    Write-Log ('Apply OK')
+    $lines = @(Collapse-BlankLinesBeforeClearBezel $lines)
+    Write-MenuConf $lines $mc.NewLine $mc.EndsWithNewLine
 }
 
 # ============================================================
-#  COLORS, FONTS, AND UI HELPERS
+#  BRUSHES
 # ============================================================
-$script:BG=[Drawing.Color]::FromArgb(20,16,28)
-$script:SURFACE=[Drawing.Color]::FromArgb(33,26,44)
-$script:CARD=[Drawing.Color]::FromArgb(45,36,60)
-$script:ACCENT=[Drawing.Color]::FromArgb(99,179,237)
-$script:ACCENT2=[Drawing.Color]::FromArgb(72,219,155)
-$script:ACCENT3=[Drawing.Color]::FromArgb(241,166,48)
-$script:TEXT=[Drawing.Color]::FromArgb(232,226,245)
-$script:MUTED=[Drawing.Color]::FromArgb(170,156,196)
-$script:ERRORC=[Drawing.Color]::FromArgb(176,48,48)
-$script:SUCCESS=[Drawing.Color]::FromArgb(72,199,116)
-$FontTitle=New-Object Drawing.Font('Segoe UI',16,[Drawing.FontStyle]::Bold)
-$FontSub=New-Object Drawing.Font('Segoe UI',9)
-$FontBold=New-Object Drawing.Font('Segoe UI',9,[Drawing.FontStyle]::Bold)
-$FontBtn=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
-$FontSmall=New-Object Drawing.Font('Segoe UI',8)
-$FontLangBtn=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold)
+function New-Brush([string]$hex) {
+    $b = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
+    try { if ($b.CanFreeze) { $b.Freeze() } } catch {}
+    return $b
+}
+$script:BrushMuted   = New-Brush "#AA9CC4"
+$script:BrushSuccess = New-Brush "#48C774"
+$script:BrushError   = New-Brush "#B03030"
+$script:BrushItemOn  = New-Brush "#5CDC84"
+$script:BrushItemOff = New-Brush "#FF6868"
 
-function Style-Btn($btn,$bg,$fg){ $btn.BackColor=$bg; $btn.ForeColor=$fg; $btn.Font=$FontBtn; $btn.FlatStyle='Flat'; $btn.FlatAppearance.BorderSize=0; $btn.Cursor='Hand' }
-function Style-LangBtn($btn,[bool]$active){ $btn.Font=$FontLangBtn; $btn.FlatStyle='Flat'; $btn.FlatAppearance.BorderSize=1; $btn.Cursor='Hand'; if($active){$btn.BackColor=$script:ACCENT;$btn.ForeColor=$script:BG;$btn.FlatAppearance.BorderColor=$script:ACCENT}else{$btn.BackColor=$script:SURFACE;$btn.ForeColor=$script:MUTED;$btn.FlatAppearance.BorderColor=$script:MUTED} }
-function New-Lbl([string]$text,[int]$x,[int]$y,[int]$w,[int]$h,$font,$color){ $l=New-Object Windows.Forms.Label; $l.Text=$text; $l.Location=New-Object Drawing.Point($x,$y); $l.Size=New-Object Drawing.Size($w,$h); $l.Font=$font; $l.ForeColor=$color; $l.BackColor=[Drawing.Color]::Transparent; $l }
-function New-TB([int]$x,[int]$y,[int]$w){ $t=New-Object Windows.Forms.TextBox; $t.Location=New-Object Drawing.Point($x,$y); $t.Size=New-Object Drawing.Size($w,24); $t.BackColor=$script:CARD; $t.ForeColor=$script:TEXT; $t }
-function New-CB([int]$x,[int]$y,[int]$w){ $c=New-Object Windows.Forms.ComboBox; $c.Location=New-Object Drawing.Point($x,$y); $c.Size=New-Object Drawing.Size($w,26); $c.DropDownStyle='DropDownList'; $c.BackColor=$script:CARD; $c.ForeColor=$script:TEXT; $c.FlatStyle='Flat'; $c }
+# ============================================================
+#  WPF XAML
+# ============================================================
+$stylesXaml = @'
+    <Style x:Key="BtnPrimary" TargetType="Button">
+      <Setter Property="Foreground" Value="#14101C"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="10">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.9"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$script:OwnerForm = New-Object Windows.Forms.Form
-$script:OwnerForm.ShowInTaskbar = $false
-$script:OwnerForm.FormBorderStyle = 'FixedToolWindow'
-$script:OwnerForm.StartPosition = 'Manual'
-$script:OwnerForm.Size = New-Object Drawing.Size(1,1)
-$script:OwnerForm.Location = New-Object Drawing.Point(-32000,-32000)
-$script:OwnerForm.Opacity = 0
-$script:OwnerForm.ShowIcon = $false
+    <Style x:Key="BtnGhost" TargetType="Button">
+      <Setter Property="Foreground" Value="#AA9CC4"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#2D243C"/>
+                <Setter Property="Foreground" Value="#E8E2F5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$form=New-Object Windows.Forms.Form
-$form.Text=T 'Title'
-try { $appIcon = Get-AppIcon; if($appIcon){ $form.Icon = $appIcon } } catch {}
-$form.ClientSize=New-Object Drawing.Size(1200,700)
-$form.StartPosition='CenterScreen'
-$form.ShowInTaskbar = $true
-$form.FormBorderStyle='FixedSingle'
-$form.MaximizeBox=$false
-$form.BackColor=$script:BG
-$form.ForeColor=$script:TEXT
-$form.Font=$FontSub
-try { if($script:OwnerForm){ $form.Owner = $script:OwnerForm } } catch {}
+    <Style x:Key="BtnGhostClose" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#B03030"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$pHeader=New-Object Windows.Forms.Panel
-$pHeader.Location=New-Object Drawing.Point(0,0)
-$pHeader.Size=New-Object Drawing.Size(1200,70)
-$pHeader.BackColor=$script:SURFACE
-$form.Controls.Add($pHeader)
-$lTitle=New-Lbl 'MPV-SW-Capture' 20 4 340 30 $FontTitle $script:ACCENT
-$lSub=New-Lbl (T 'Header') 22 36 440 20 $FontSub $script:MUTED
-$lLang=New-Lbl (T 'LangLabel') 980 10 88 18 $FontSmall $script:MUTED
-$btnEN=New-Object Windows.Forms.Button; $btnEN.Text='EN'; $btnEN.Location=New-Object Drawing.Point(1072,6); $btnEN.Size=New-Object Drawing.Size(50,26); Style-LangBtn $btnEN $true
-$btnES=New-Object Windows.Forms.Button; $btnES.Text='ES'; $btnES.Location=New-Object Drawing.Point(1128,6); $btnES.Size=New-Object Drawing.Size(50,26); Style-LangBtn $btnES $false
-$pHeader.Controls.AddRange(@($lTitle,$lSub,$lLang,$btnEN,$btnES))
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="#2D243C"/>
+      <Setter Property="Foreground" Value="#E8E2F5"/>
+      <Setter Property="BorderBrush" Value="#3A2D4C"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="2"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsFocused" Value="True">
+                <Setter Property="BorderBrush" Value="#63B3ED"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$gbFiles=New-Object Windows.Forms.GroupBox
-$gbFiles.Location=New-Object Drawing.Point(14,80); $gbFiles.Size=New-Object Drawing.Size(1170,130); $gbFiles.ForeColor=$script:TEXT; $gbFiles.BackColor=$script:BG
-$form.Controls.Add($gbFiles)
-$lFilesNote=New-Lbl '' 14 18 1130 28 $FontSmall $script:MUTED
-$lRoot=New-Lbl '' 14 50 560 16 $FontSmall $script:TEXT
-$lTools=New-Lbl '' 14 68 560 16 $FontSmall $script:TEXT
-$lBezels=New-Lbl '' 14 104 560 16 $FontSmall $script:TEXT
-$lMenu=New-Lbl '' 590 50 560 16 $FontSmall $script:TEXT
-$lJson=New-Lbl '' 590 68 560 16 $FontSmall $script:TEXT
-$gbFiles.Controls.AddRange(@($lFilesNote,$lRoot,$lTools,$lBezels,$lMenu,$lJson))
+    <Style TargetType="ComboBox">
+      <Setter Property="Background" Value="#2D243C"/>
+      <Setter Property="Foreground" Value="#E8E2F5"/>
+      <Setter Property="BorderBrush" Value="#3A2D4C"/>
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6"/>
+              <ToggleButton x:Name="ToggleButton" Background="Transparent" BorderThickness="0" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="Transparent"/>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="8,0,24,0" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+              <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#AA9CC4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" IsHitTestVisible="False"/>
+              <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Slide">
+                <Border Background="#2D243C" BorderBrush="#3A2D4C" BorderThickness="1" CornerRadius="6" Margin="0,2,0,0" MinWidth="{TemplateBinding ActualWidth}">
+                  <ScrollViewer MaxHeight="200">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="#63B3ED"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$gbList=New-Object Windows.Forms.GroupBox
-$gbList.Location=New-Object Drawing.Point(14,220)
-$gbList.Size=New-Object Drawing.Size(500,434)
-$gbList.ForeColor=$script:TEXT
-$gbList.BackColor=$script:BG
-$form.Controls.Add($gbList)
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#E8E2F5"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="bd" Background="Transparent" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#3A2D4C"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#63B3ED"/>
+                <Setter Property="Foreground" Value="#14101C"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$lListHint=New-Lbl '' 14 330 470 16 $FontSmall $script:ACCENT3
-$gbList.Controls.Add($lListHint)
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#E8E2F5"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal">
+              <Border x:Name="box" Width="16" Height="16" Background="#2D243C" BorderBrush="#3A2D4C" BorderThickness="1" CornerRadius="3" Margin="0,0,6,0">
+                <TextBlock x:Name="check" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#14101C" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#63B3ED"/>
+                <Setter TargetName="box" Property="BorderBrush" Value="#63B3ED"/>
+                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$listBezels=New-Object Windows.Forms.ListBox
-$listBezels.Location=New-Object Drawing.Point(14,54)
-$listBezels.Size=New-Object Drawing.Size(470,276)
-$listBezels.BackColor=$script:CARD
-$listBezels.ForeColor=$script:TEXT
-$listBezels.Font=New-Object Drawing.Font('Segoe UI Symbol',10.5,[Drawing.FontStyle]::Regular)
-$listBezels.BorderStyle='FixedSingle'
-$listBezels.IntegralHeight=$false
-$listBezels.HorizontalScrollbar=$true
-$listBezels.SelectionMode='MultiExtended'
-$listBezels.DrawMode='OwnerDrawFixed'
-$listBezels.ItemHeight=22
-$gbList.Controls.Add($listBezels)
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="#E8E2F5"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    </Style>
 
-$listBezels.Add_DrawItem({
-    param($sender,$e)
-    if($e.Index -lt 0){ return }
-    $selected = (($e.State -band [System.Windows.Forms.DrawItemState]::Selected) -ne 0)
-    $item = [string]$sender.Items[$e.Index]
-    $bg = if($selected){ [System.Drawing.SystemColors]::Highlight } else { $script:CARD }
-    $isEnabled = $item.StartsWith('[enabled]')
-    $fg = if($selected){ [System.Drawing.SystemColors]::HighlightText } elseif($isEnabled){ [System.Drawing.Color]::FromArgb(92, 220, 132) } elseif($item.StartsWith('[disabled]')){ [System.Drawing.Color]::FromArgb(255, 104, 104) } else { $script:TEXT }
-    $drawFont = if($isEnabled -and -not $selected){ New-Object System.Drawing.Font($sender.Font, [System.Drawing.FontStyle]::Bold) } else { $sender.Font }
-    $brush = New-Object System.Drawing.SolidBrush($bg)
-    try {
-        $e.Graphics.FillRectangle($brush, $e.Bounds)
-        [System.Windows.Forms.TextRenderer]::DrawText($e.Graphics, $item, $drawFont, $e.Bounds, $fg, [System.Windows.Forms.TextFormatFlags]::Left -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::NoPrefix -bor [System.Windows.Forms.TextFormatFlags]::NoPadding)
-        $e.DrawFocusRectangle()
-    } finally {
-        if($drawFont -ne $sender.Font){ $drawFont.Dispose() }
-        $brush.Dispose()
-    }
-})
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+              <ContentPresenter x:Name="cp"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#3A2D4C"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#63B3ED"/>
+                <Setter TargetName="cp" Property="TextElement.Foreground" Value="#14101C"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
-$btnReload=New-Object Windows.Forms.Button
-$btnReload.Location=New-Object Drawing.Point(14,20)
-$btnReload.Size=New-Object Drawing.Size(140,30)
-Style-Btn $btnReload $script:ACCENT $script:BG
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border Background="#4A3A5C" CornerRadius="4" Margin="2,0,2,0"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+'@
 
-$btnImport=New-Object Windows.Forms.Button
-$btnImport.Location=New-Object Drawing.Point(160,20)
-$btnImport.Size=New-Object Drawing.Size(324,30)
-Style-Btn $btnImport $script:ACCENT2 $script:BG
+$xamlMain = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Name="win" Title="Bezel Manager" Width="1120" Height="830"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True">
+  <Window.Resources>
+__STYLES__
+  </Window.Resources>
 
-$btnEnableSel=New-Object Windows.Forms.Button
-$btnEnableSel.Location=New-Object Drawing.Point(14,348)
-$btnEnableSel.Size=New-Object Drawing.Size(154,28)
-Style-Btn $btnEnableSel $script:ACCENT2 $script:BG
+  <Grid>
+    <Border CornerRadius="16" Background="#14101C" BorderBrush="#2D243C" BorderThickness="1">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="46"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
 
-$btnDisableSel=New-Object Windows.Forms.Button
-$btnDisableSel.Location=New-Object Drawing.Point(174,348)
-$btnDisableSel.Size=New-Object Drawing.Size(154,28)
-Style-Btn $btnDisableSel $script:ERRORC $script:BG
+        <!-- Title bar -->
+        <Grid x:Name="titleBar" Grid.Row="0" Background="Transparent">
+          <StackPanel Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
+            <Grid Width="18" Height="18" Margin="0,0,10,0">
+              <Border x:Name="titleIconPlaceholder" CornerRadius="5">
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#63B3ED" Offset="0"/>
+                    <GradientStop Color="#48DB9B" Offset="1"/>
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+              <Image x:Name="titleIconImage" Stretch="Uniform" Visibility="Collapsed"/>
+            </Grid>
+            <TextBlock x:Name="lTitleBar" FontSize="12" FontWeight="SemiBold" Foreground="#AA9CC4" VerticalAlignment="Center"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+            <Button x:Name="btnLang" Style="{StaticResource BtnGhost}" Width="46" Height="28" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,8,0"/>
+            <Button x:Name="btnMin" Style="{StaticResource BtnGhost}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE921;"/>
+            <Button x:Name="btnX" Style="{StaticResource BtnGhostClose}" Width="38" Height="28" FontFamily="Segoe MDL2 Assets" FontSize="10" Content="&#xE8BB;"/>
+          </StackPanel>
+        </Grid>
 
-$btnCheckPng=New-Object Windows.Forms.Button
-$btnCheckPng.Location=New-Object Drawing.Point(334,348)
-$btnCheckPng.Size=New-Object Drawing.Size(150,28)
-Style-Btn $btnCheckPng $script:ACCENT3 $script:BG
+        <!-- Content -->
+        <Grid Grid.Row="1" Margin="20,0,20,20">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*"/>
+            <ColumnDefinition Width="20"/>
+            <ColumnDefinition Width="1.2*"/>
+          </Grid.ColumnDefinitions>
 
-$btnDeleteSel=New-Object Windows.Forms.Button
-$btnDeleteSel.Location=New-Object Drawing.Point(14,380)
-$btnDeleteSel.Size=New-Object Drawing.Size(154,28)
-Style-Btn $btnDeleteSel $script:ERRORC $script:TEXT
+          <!-- Header -->
+          <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,16">
+            <TextBlock x:Name="lAppTitle" FontSize="28" FontWeight="Bold" Foreground="#63B3ED"/>
+            <TextBlock x:Name="lAppSub" FontSize="13" Foreground="#AA9CC4" Margin="0,4,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
 
-$gbList.Controls.AddRange(@($btnReload,$btnImport,$btnEnableSel,$btnDisableSel,$btnCheckPng,$btnDeleteSel))
+          <!-- Left column (List) -->
+          <Border Grid.Row="1" Grid.Column="0" Background="#211A2C" BorderBrush="#2D243C" BorderThickness="1" CornerRadius="12" Padding="16">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
 
-$gbEdit=New-Object Windows.Forms.GroupBox
-$gbEdit.Location=New-Object Drawing.Point(528,220); $gbEdit.Size=New-Object Drawing.Size(656,434); $gbEdit.ForeColor=$script:TEXT; $gbEdit.BackColor=$script:BG
-$form.Controls.Add($gbEdit)
-$lName=New-Lbl '' 14 30 110 18 $FontBold $script:TEXT
-$tbName=New-TB 132 28 494
-$lPng=New-Lbl '' 14 66 110 18 $FontBold $script:TEXT
-$tbPng=New-TB 132 64 370
-$btnBrowse=New-Object Windows.Forms.Button
-$btnBrowse.Location=New-Object Drawing.Point(510,62); $btnBrowse.Size=New-Object Drawing.Size(116,28); Style-Btn $btnBrowse $script:ACCENT $script:BG
-$chkCopy=New-Object Windows.Forms.CheckBox
-$chkCopy.Location=New-Object Drawing.Point(132,94); $chkCopy.Size=New-Object Drawing.Size(290,22); $chkCopy.ForeColor=$script:TEXT; $chkCopy.BackColor=$script:BG; $chkCopy.Checked=$true
-$chkEnabled=New-Object Windows.Forms.CheckBox
-$chkEnabled.Location=New-Object Drawing.Point(430,94); $chkEnabled.Size=New-Object Drawing.Size(180,22); $chkEnabled.ForeColor=$script:TEXT; $chkEnabled.BackColor=$script:BG; $chkEnabled.Checked=$true
-$lGroup=New-Lbl '' 14 130 110 18 $FontBold $script:TEXT
-$cbGroup=New-CB 132 128 490
-$lPreset=New-Lbl '' 14 168 110 18 $FontBold $script:TEXT
-$cbPreset=New-CB 132 166 490
-$lX=New-Lbl '' 14 212 18 18 $FontBold $script:TEXT
-$tbX=New-TB 36 210 90
-$lY=New-Lbl '' 144 212 18 18 $FontBold $script:TEXT
-$tbY=New-TB 166 210 90
-$lW=New-Lbl '' 280 212 50 18 $FontBold $script:TEXT
-$tbW=New-TB 334 210 100
-$lH=New-Lbl '' 452 212 40 18 $FontBold $script:TEXT
-$tbH=New-TB 496 210 100
-$btnAdd=New-Object Windows.Forms.Button
-$btnAdd.Location=New-Object Drawing.Point(14,260); $btnAdd.Size=New-Object Drawing.Size(180,34); Style-Btn $btnAdd $script:ACCENT2 $script:BG
-$btnUpdate=New-Object Windows.Forms.Button
-$btnUpdate.Location=New-Object Drawing.Point(204,260); $btnUpdate.Size=New-Object Drawing.Size(204,34); Style-Btn $btnUpdate $script:ACCENT $script:BG
-$btnDelete=New-Object Windows.Forms.Button
-$btnDelete.Location=New-Object Drawing.Point(418,260); $btnDelete.Size=New-Object Drawing.Size(204,34); Style-Btn $btnDelete $script:ERRORC $script:BG
-$btnClear=New-Object Windows.Forms.Button
-$btnClear.Location=New-Object Drawing.Point(14,304); $btnClear.Size=New-Object Drawing.Size(180,34); Style-Btn $btnClear $script:ACCENT3 $script:BG
-$btnRestoreBase=New-Object Windows.Forms.Button
-$btnRestoreBase.Location=New-Object Drawing.Point(204,304); $btnRestoreBase.Size=New-Object Drawing.Size(204,34); Style-Btn $btnRestoreBase $script:ERRORC $script:BG
-$btnApply=New-Object Windows.Forms.Button
-$btnApply.Location=New-Object Drawing.Point(418,304); $btnApply.Size=New-Object Drawing.Size(204,34); Style-Btn $btnApply $script:ACCENT2 $script:BG
-$lStatus=New-Lbl '' 14 354 610 66 $FontSub $script:MUTED
-$lStatus.BorderStyle='FixedSingle'; $lStatus.BackColor=$script:CARD
-$gbEdit.Controls.AddRange(@($lName,$tbName,$lPng,$tbPng,$btnBrowse,$chkCopy,$chkEnabled,$lGroup,$cbGroup,$lPreset,$cbPreset,$lX,$tbX,$lY,$tbY,$lW,$tbW,$lH,$tbH,$btnAdd,$btnUpdate,$btnDelete,$btnClear,$btnRestoreBase,$btnApply,$lStatus))
-$ofd=New-Object Windows.Forms.OpenFileDialog
+              <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <TextBlock x:Name="lListTitle" FontSize="14" FontWeight="Bold" Foreground="#63B3ED" Margin="0,0,0,4"/>
+                <TextBlock x:Name="lListHint" FontSize="11" Foreground="#F1A630" TextWrapping="Wrap"/>
+              </StackPanel>
 
-$script:LastStatusKey = 'StatusReady'
+              <Border Grid.Row="1" Background="#2D243C" CornerRadius="8" Padding="4" Margin="0,0,0,12">
+                <ListBox x:Name="listBezels" SelectionMode="Extended" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+              </Border>
+
+              <StackPanel Grid.Row="2">
+                <UniformGrid Columns="2">
+                  <Button x:Name="btnReload" Style="{StaticResource BtnPrimary}" Background="#63B3ED" Height="30" Margin="0,0,6,6" FontSize="11" FontWeight="Bold"/>
+                  <Button x:Name="btnImport" Style="{StaticResource BtnPrimary}" Background="#48DB9B" Height="30" Margin="0,0,0,6" FontSize="11" FontWeight="Bold"/>
+                  <Button x:Name="btnEnableSel" Style="{StaticResource BtnPrimary}" Background="#48DB9B" Height="30" Margin="0,0,6,6" FontSize="11" FontWeight="Bold"/>
+                  <Button x:Name="btnDisableSel" Style="{StaticResource BtnPrimary}" Background="#B03030" Foreground="#FFFFFF" Height="30" Margin="0,0,0,6" FontSize="11" FontWeight="Bold"/>
+                  <Button x:Name="btnCheckPng" Style="{StaticResource BtnPrimary}" Background="#F1A630" Height="30" Margin="0,0,6,0" FontSize="11" FontWeight="Bold"/>
+                  <Button x:Name="btnDeleteSel" Style="{StaticResource BtnPrimary}" Background="#B03030" Foreground="#FFFFFF" Height="30" FontSize="11" FontWeight="Bold"/>
+                </UniformGrid>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- Right column (Editor) -->
+          <Border Grid.Row="1" Grid.Column="2" Background="#211A2C" BorderBrush="#2D243C" BorderThickness="1" CornerRadius="12" Padding="20">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
+              <TextBlock x:Name="lEditorTitle" Grid.Row="0" FontSize="14" FontWeight="Bold" Foreground="#63B3ED" Margin="0,0,0,16"/>
+
+              <StackPanel Grid.Row="1">
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="lName" Grid.Column="0" FontSize="12" FontWeight="SemiBold" Foreground="#E8E2F5" VerticalAlignment="Center"/>
+                  <TextBox x:Name="tbName" Grid.Column="1"/>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="80"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="lPng" Grid.Column="0" FontSize="12" FontWeight="SemiBold" Foreground="#E8E2F5" VerticalAlignment="Center"/>
+                  <TextBox x:Name="tbPng" Grid.Column="1" Margin="0,0,6,0"/>
+                  <Button x:Name="btnBrowse" Grid.Column="2" Style="{StaticResource BtnPrimary}" Background="#63B3ED" Height="26" FontSize="11" FontWeight="Bold"/>
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Margin="110,0,0,10">
+                  <CheckBox x:Name="chkCopy" Margin="0,0,20,0"/>
+                  <CheckBox x:Name="chkEnabled"/>
+                </StackPanel>
+
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="lGroup" Grid.Column="0" FontSize="12" FontWeight="SemiBold" Foreground="#E8E2F5" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="cbGroup" Grid.Column="1"/>
+                </Grid>
+
+                <Grid Margin="0,0,0,16">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="lPreset" Grid.Column="0" FontSize="12" FontWeight="SemiBold" Foreground="#E8E2F5" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="cbPreset" Grid.Column="1"/>
+                </Grid>
+
+                <UniformGrid Columns="4" Margin="110,0,0,16">
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock x:Name="lX" FontSize="11" Foreground="#AA9CC4" Margin="0,0,0,4"/>
+                    <TextBox x:Name="tbX" TextAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock x:Name="lY" FontSize="11" Foreground="#AA9CC4" Margin="0,0,0,4"/>
+                    <TextBox x:Name="tbY" TextAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel Margin="0,0,8,0">
+                    <TextBlock x:Name="lW" FontSize="11" Foreground="#AA9CC4" Margin="0,0,0,4"/>
+                    <TextBox x:Name="tbW" TextAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock x:Name="lH" FontSize="11" Foreground="#AA9CC4" Margin="0,0,0,4"/>
+                    <TextBox x:Name="tbH" TextAlignment="Center"/>
+                  </StackPanel>
+                </UniformGrid>
+
+                <UniformGrid Columns="3" Margin="110,0,0,10">
+                  <Button x:Name="btnAdd" Style="{StaticResource BtnPrimary}" Background="#48DB9B" Height="34" Margin="0,0,6,0" FontSize="12" FontWeight="Bold"/>
+                  <Button x:Name="btnUpdate" Style="{StaticResource BtnPrimary}" Background="#63B3ED" Height="34" Margin="3,0,3,0" FontSize="12" FontWeight="Bold"/>
+                  <Button x:Name="btnDelete" Style="{StaticResource BtnPrimary}" Background="#B03030" Foreground="#FFFFFF" Height="34" Margin="6,0,0,0" FontSize="12" FontWeight="Bold"/>
+                </UniformGrid>
+
+                <UniformGrid Columns="3" Margin="110,0,0,0">
+                  <Button x:Name="btnClear" Style="{StaticResource BtnPrimary}" Background="#F1A630" Height="34" Margin="0,0,6,0" FontSize="12" FontWeight="Bold"/>
+                  <Button x:Name="btnRestoreBase" Style="{StaticResource BtnPrimary}" Background="#B03030" Foreground="#FFFFFF" Height="34" Margin="3,0,3,0" FontSize="12" FontWeight="Bold"/>
+                  <Button x:Name="btnApply" Style="{StaticResource BtnPrimary}" Background="#48DB9B" Height="34" Margin="6,0,0,0" FontSize="12" FontWeight="Bold"/>
+                </UniformGrid>
+              </StackPanel>
+
+              <Border Grid.Row="2" Background="#2D243C" CornerRadius="6" Padding="10,6" Margin="0,16,0,0">
+                <TextBlock x:Name="lStatus" FontSize="11" Foreground="#AA9CC4" TextWrapping="Wrap" Height="40"/>
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
+'@
+
+$xaml = $xamlMain.Replace('__STYLES__', $stylesXaml)
+try {
+    $window = [System.Windows.Markup.XamlReader]::Parse($xaml)
+} catch {
+    [System.Windows.MessageBox]::Show("XAML error:`r`n" + $_.Exception.Message, "Error", 'OK', 'Error') | Out-Null
+    exit 1
+}
+
+# Never taller than the screen work area
+try {
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    if ($window.Height -gt ($wa.Height - 16)) { $window.Height = [math]::Max(640, $wa.Height - 16) }
+} catch { }
+
+# Find all controls
+$titleBar       = $window.FindName('titleBar')
+$btnLang        = $window.FindName('btnLang')
+$btnMin         = $window.FindName('btnMin')
+$btnX           = $window.FindName('btnX')
+$lTitleBar      = $window.FindName('lTitleBar')
+$lAppTitle      = $window.FindName('lAppTitle')
+$lAppSub        = $window.FindName('lAppSub')
+$lListTitle     = $window.FindName('lListTitle')
+$lListHint      = $window.FindName('lListHint')
+$listBezels     = $window.FindName('listBezels')
+$btnReload      = $window.FindName('btnReload')
+$btnImport      = $window.FindName('btnImport')
+$btnEnableSel   = $window.FindName('btnEnableSel')
+$btnDisableSel  = $window.FindName('btnDisableSel')
+$btnCheckPng    = $window.FindName('btnCheckPng')
+$btnDeleteSel   = $window.FindName('btnDeleteSel')
+$lEditorTitle   = $window.FindName('lEditorTitle')
+$lName          = $window.FindName('lName')
+$tbName         = $window.FindName('tbName')
+$lPng           = $window.FindName('lPng')
+$tbPng          = $window.FindName('tbPng')
+$btnBrowse      = $window.FindName('btnBrowse')
+$chkCopy        = $window.FindName('chkCopy')
+$chkEnabled     = $window.FindName('chkEnabled')
+$lGroup         = $window.FindName('lGroup')
+$cbGroup        = $window.FindName('cbGroup')
+$lPreset        = $window.FindName('lPreset')
+$cbPreset       = $window.FindName('cbPreset')
+$lX             = $window.FindName('lX')
+$tbX            = $window.FindName('tbX')
+$lY             = $window.FindName('lY')
+$tbY            = $window.FindName('tbY')
+$lW             = $window.FindName('lW')
+$tbW            = $window.FindName('tbW')
+$lH             = $window.FindName('lH')
+$tbH            = $window.FindName('tbH')
+$btnAdd         = $window.FindName('btnAdd')
+$btnUpdate      = $window.FindName('btnUpdate')
+$btnDelete      = $window.FindName('btnDelete')
+$btnClear       = $window.FindName('btnClear')
+$btnRestoreBase = $window.FindName('btnRestoreBase')
+$btnApply       = $window.FindName('btnApply')
+$lStatus        = $window.FindName('lStatus')
+$titleIconPlaceholder = $window.FindName('titleIconPlaceholder')
+$titleIconImage       = $window.FindName('titleIconImage')
+
+# ============================================================
+#  STATUS BAR (with re-translation support)
+# ============================================================
+$script:LastStatusKey = $null
 $script:LastStatusExtra = ''
-function Set-Status([string]$txt,[Drawing.Color]$color){ $script:LastStatusKey = $null; $script:LastStatusExtra=''; $lStatus.Text=$txt; $lStatus.ForeColor=$color }
-function Set-StatusKey([string]$key,[Drawing.Color]$color){ $script:LastStatusKey = $key; $script:LastStatusExtra=''; $lStatus.Text = (T $key); $lStatus.ForeColor=$color }
-function Set-StatusKeyEx([string]$key,[string]$extra,[Drawing.Color]$color){ $script:LastStatusKey = $key; $script:LastStatusExtra = $extra; $lStatus.Text = (T $key) + $extra; $lStatus.ForeColor=$color }
-function Refresh-StatusLanguage { if(-not [string]::IsNullOrWhiteSpace($script:LastStatusKey)){ $lStatus.Text = (T $script:LastStatusKey) + $script:LastStatusExtra } }
-function Get-PngDisplayName([string]$png){ if([string]::IsNullOrWhiteSpace($png)){ return '' }; try { return [IO.Path]::GetFileName($png.Trim()) } catch { return $png } }
-function Get-UiLogText([string]$msg){
-    if([string]::IsNullOrWhiteSpace($msg)){ return $msg }
-    $map = @{
-        'Load-Data created new json' = @{ EN='Load-Data created new json'; ES='Load-Data creó un json nuevo' }
-        'Load-Data OK.' = @{ EN='Load-Data OK.'; ES='Load-Data OK.' }
-        'Load-Data error:' = @{ EN='Load-Data error:'; ES='Error en Load-Data:' }
-        'Save-Data OK.' = @{ EN='Save-Data OK.'; ES='Save-Data OK.' }
-        'Get-NextBID' = @{ EN='Get-NextBID'; ES='Siguiente BID' }
-        'PNG copied/replaced to' = @{ EN='PNG copied/replaced to'; ES='PNG copiado/reemplazado en' }
-        'Clear-CustomBezelsFromMenuConf OK' = @{ EN='Clear-CustomBezelsFromMenuConf OK'; ES='Clear-CustomBezelsFromMenuConf OK' }
-        'Apply start.' = @{ EN='Apply start.'; ES='Inicio de Apply.' }
-        'Apply OK' = @{ EN='Apply OK'; ES='Apply OK' }
-        'Add error:' = @{ EN='Add error:'; ES='Error al agregar:' }
-        'Update error:' = @{ EN='Update error:'; ES='Error al actualizar:' }
-        'Delete error:' = @{ EN='Delete error:'; ES='Error al eliminar:' }
-        'Apply error:' = @{ EN='Apply error:'; ES='Error al aplicar:' }
-        'ERROR RestoreBase' = @{ EN='ERROR RestoreBase'; ES='ERROR RestoreBase' }
-        'Agregado' = @{ EN='Added'; ES='Agregado' }
-        'Actualizado' = @{ EN='Updated'; ES='Actualizado' }
-        'Eliminado' = @{ EN='Deleted'; ES='Eliminado' }
-        'STARTUP FINAL-PURPLE-BG-ORIGBUTTONS' = @{ EN='STARTUP FINAL-PURPLE-BG-ORIGBUTTONS'; ES='INICIO FINAL-PURPLE-BG-ORIGBUTTONS' }
-        'No bezels selected.' = @{ EN='No bezels selected.'; ES='No hay bezels seleccionados.' }
-        'WARNING: missing PNG file:' = @{ EN='WARNING: missing PNG file:'; ES='ADVERTENCIA: falta el archivo PNG:' }
-        'Invalid user-bezels.json: missing bezels array.' = @{ EN='Invalid user-bezels.json: missing bezels array.'; ES='user-bezels.json inválido: falta el arreglo bezels.' }
-        'BEZELS section was not found.' = @{ EN='BEZELS section was not found.'; ES='No se encontró la sección BEZELS.' }
-        'Clear Bezels / Borrar Marcos line was not found.' = @{ EN='Clear Bezels / Borrar Marcos line was not found.'; ES='No se encontró la línea Clear Bezels / Borrar Marcos.' }
-    }
-    foreach($k in $map.Keys){
-        if($msg.StartsWith($k)){
-            $prefix = $map[$k][$script:CurrentLang]
-            return ($prefix + $msg.Substring($k.Length))
-        }
-    }
-    return $msg
+$script:LastStatusBrush = $script:BrushMuted
+
+function Set-Status([string]$txt, $brush = $script:BrushMuted) {
+    $script:LastStatusKey = $null
+    $script:LastStatusExtra = ''
+    $script:LastStatusBrush = $brush
+    $lStatus.Text = $txt
+    $lStatus.Foreground = $brush
 }
-function Sync-Paths {
-    $lFilesNote.Text = T 'FilesNote'
-    $lRoot.Text = (T 'Root') + ': ' + $script:RootDir
-    $lTools.Text = (T 'Tools') + ': ' + $script:ToolsDir
-    $lBezels.Text = (T 'Bezels') + ': ' + $script:BezelsDir
-    $lMenu.Text = (T 'Menu') + ': ' + $script:MenuConfPath
-    $lJson.Text = (T 'Json') + ': ' + $script:JsonPath
+
+function Set-StatusKey([string]$key, $brush = $script:BrushMuted) {
+    $script:LastStatusKey = $key
+    $script:LastStatusExtra = ''
+    $script:LastStatusBrush = $brush
+    $lStatus.Text = (T $key)
+    $lStatus.Foreground = $brush
 }
+
+function Set-StatusKeyEx([string]$key, [string]$extra, $brush = $script:BrushMuted) {
+    $script:LastStatusKey = $key
+    $script:LastStatusExtra = $extra
+    $script:LastStatusBrush = $brush
+    $lStatus.Text = (T $key) + $extra
+    $lStatus.Foreground = $brush
+}
+
+function Refresh-Status {
+    if ([string]::IsNullOrWhiteSpace($script:LastStatusKey)) { return }
+    $lStatus.Text = (T $script:LastStatusKey) + $script:LastStatusExtra
+    $lStatus.Foreground = $script:LastStatusBrush
+}
+
+# ============================================================
+#  UI HELPERS
+# ============================================================
+function Get-PngDisplayName([string]$png) {
+    if([string]::IsNullOrWhiteSpace($png)){ return '' }
+    try { return [IO.Path]::GetFileName($png.Trim()) } catch { return $png }
+}
+
 function Fill-Groups {
     $cbGroup.Items.Clear()
-    foreach($g in $script:Groups){ [void]$cbGroup.Items.Add($(if($script:CurrentLang -eq 'ES'){$g.ES}else{$g.EN})) }
+    foreach($g in $script:Groups) { [void]$cbGroup.Items.Add((Get-GroupDisplayName $g)) }
     if($cbGroup.Items.Count -gt 0){ $cbGroup.SelectedIndex = 0 }
 }
+
 function Fill-Presets {
     $cbPreset.Items.Clear()
     $idx = $cbGroup.SelectedIndex
@@ -679,36 +1047,139 @@ function Fill-Presets {
     }
     $cbPreset.SelectedIndex = 0
 }
+
 function Apply-GroupPreset {
     $idx = $cbGroup.SelectedIndex
     if($idx -lt 0){ return }
     $g = $script:Groups[$idx]
-    if($g.Key -ne 'PERSONAL' -and $cbPreset.SelectedIndex -eq 0){ $tbX.Text=$g.X; $tbY.Text=$g.Y; $tbW.Text=$g.W; $tbH.Text=$g.H }
+    if($g.Key -ne 'PERSONAL' -and $cbPreset.SelectedIndex -eq 0){
+        $tbX.Text=$g.X; $tbY.Text=$g.Y; $tbW.Text=$g.W; $tbH.Text=$g.H
+    }
 }
+
 function Get-GroupKey { if($cbGroup.SelectedIndex -ge 0){ $script:Groups[$cbGroup.SelectedIndex].Key } else { 'PERSONAL' } }
 function Group-Index([string]$key){ for($i=0;$i -lt $script:Groups.Count;$i++){ if($script:Groups[$i].Key -eq $key){ return $i } } ; 0 }
-function Test-PngExists([string]$png){ if([string]::IsNullOrWhiteSpace($png)){ return $false }; $name=[IO.Path]::GetFileName(($png.Trim())); if([string]::IsNullOrWhiteSpace($name)){ return $false }; $dirs=@($script:BezelsDir); try { $rootBezels = Join-Path $script:RootDir 'bezels'; if($rootBezels -and $rootBezels -ne $script:BezelsDir){ $dirs += $rootBezels } } catch {} foreach($dir in @($dirs | Select-Object -Unique)){ if(-not (Test-Path -LiteralPath $dir)){ continue }; $p1=Join-Path $dir $name; if(Test-Path -LiteralPath $p1){ return $true }; if($name -notmatch '\.(png|PNG)$'){ $p2=Join-Path $dir ($name + '.png'); if(Test-Path -LiteralPath $p2){ return $true } }; try { foreach($it in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)){ if($it.Name -ieq $name){ return $true }; if(($name -notmatch '\.(png|PNG)$') -and ($it.Name -ieq ($name + '.png'))){ return $true } } } catch {} } return $false }
-$null = $true
-function Safe-Symbol([bool]$ok){ if($ok){ return '✓' } else { return 'X' } }
-function Make-ListText($b){ $nm=if($b.PSObject.Properties['name']){ [string]$b.name } else { '' }; if([string]::IsNullOrWhiteSpace($nm)){ $nm=(if($script:CurrentLang -eq 'ES'){'(sin nombre)'}else{'(no name)'}) }; $nm=$nm -replace [char]0xFE0F,''; $nm=$nm.Replace('⌗','#'); $bid=if($b.PSObject.Properties['bid']){ [string]$b.bid } else { '' }; if([string]::IsNullOrWhiteSpace($bid)){ $bid='?' }; $state=if($b.enabled -eq $false){'[disabled]'}else{'[enabled]'}; $png=if($b.PSObject.Properties['png']){ [string]$b.png } else { '' }; if([string]::IsNullOrWhiteSpace($png)){ $png=(if($script:CurrentLang -eq 'ES'){'(sin png)'}else{'(no png)'}) }; $state + ' [' + $bid + '] ' + $nm + ' ' + $png }
-function Refresh-List {
-    $data=Load-Data
-    $listBezels.Items.Clear()
 
-    foreach($b in @($data.bezels)){
-        [void]$listBezels.Items.Add((Make-ListText $b))
+function Test-PngExists([string]$png){
+    if([string]::IsNullOrWhiteSpace($png)){ return $false }
+    $name=[IO.Path]::GetFileName(($png.Trim()))
+    if([string]::IsNullOrWhiteSpace($name)){ return $false }
+    $dirs=@($script:BezelsDir)
+    foreach($dir in @($dirs | Select-Object -Unique)){
+        if(-not (Test-Path -LiteralPath $dir)){ continue }
+        $p1=Join-Path $dir $name
+        if(Test-Path -LiteralPath $p1){ return $true }
+        if($name -notmatch '\.(png|PNG)$'){
+            $p2=Join-Path $dir ($name + '.png')
+            if(Test-Path -LiteralPath $p2){ return $true }
+        }
     }
-
-    $listBezels.ForeColor = $script:TEXT
-    $listBezels.BackColor = $script:CARD
-    $listBezels.Font = New-Object Drawing.Font('Segoe UI',10.5,[Drawing.FontStyle]::Regular)
-
-    Set-StatusKey 'StatusReady' $script:MUTED
+    return $false
 }
-function Clear-Form { $script:CurrentEditBid=$null; $tbName.Text=''; $tbPng.Text=''; $tbX.Text=''; $tbY.Text=''; $tbW.Text=''; $tbH.Text=''; $cbGroup.SelectedIndex=0; $chkEnabled.Checked=$true; Fill-Presets; $listBezels.ClearSelected() }
-function Apply-Lang([string]$lang){ $script:CurrentLang=$lang; Style-LangBtn $btnEN ($lang -eq 'EN'); Style-LangBtn $btnES ($lang -eq 'ES'); $form.Text=T 'Title'; $lSub.Text=T 'Header'; $lLang.Text=T 'LangLabel'; $gbFiles.Text=T 'Files'; $gbList.Text=T 'List'; $lListHint.Text=T 'ListHint'; $gbList.ForeColor=$script:TEXT; $gbList.BackColor=$script:BG; $gbEdit.Text=T 'Editor'; $lName.Text=T 'Name'; $lPng.Text=T 'Png'; $btnBrowse.Text=T 'Browse'; $chkCopy.Text=T 'Copy'; $chkEnabled.Text=T 'EnableBezel'; $lGroup.Text=T 'Group'; $lPreset.Text=T 'Preset'; $lX.Text=T 'X'; $lY.Text=T 'Y'; $lW.Text=T 'W'; $lH.Text=T 'H'; $btnAdd.Text=T 'Add'; $btnUpdate.Text=T 'Update'; $btnDelete.Text=T 'Delete'; $btnClear.Text=T 'Clear'; $btnRestoreBase.Text=if($lang -eq 'ES'){ T 'RestoreBaseES' } else { T 'RestoreBase' }; $btnDeleteSel.Text=T 'DeleteSelected'; $btnApply.Text=T 'Apply'; $btnReload.Text=T 'Reload'; $btnImport.Text=T 'Import'; $btnEnableSel.Text=T 'EnableSelected'; $btnDisableSel.Text=T 'DisableSelected'; $btnCheckPng.Text=T 'CheckPngs'; $btnDeleteSel.Text=T 'DeleteSelected'; $ofd.Filter=T 'OpenFilter'; Sync-Paths; Fill-Groups; Fill-Presets; Refresh-StatusLanguage }
+
+function Make-ListText($b){
+    $nm = if($b.PSObject.Properties['name']){ [string]$b.name } else { '' }
+    if([string]::IsNullOrWhiteSpace($nm)){ $nm = (T 'NoName') }
+    $nm = $nm -replace [char]0xFE0F,''
+    $nm = $nm.Replace([string][char]0x2317,'#')
+
+    $bid = if($b.PSObject.Properties['bid']){ [string]$b.bid } else { '' }
+    if([string]::IsNullOrWhiteSpace($bid)){ $bid = '?' }
+
+    $state = if($b.enabled -eq $false){ (T 'StateDisabled') } else { (T 'StateEnabled') }
+    $png = if($b.PSObject.Properties['png']){ [string]$b.png } else { '' }
+    if([string]::IsNullOrWhiteSpace($png)){ $png = (T 'NoPng') }
+    return ($state + ' [' + $bid + '] ' + $nm + ' ' + $png)
+}
+
+function Refresh-List {
+    $listBezels.Items.Clear()
+    $data = Load-Data
+    foreach($b in @($data.bezels)){
+        $item = New-Object System.Windows.Controls.ListBoxItem
+        $item.Content = (Make-ListText $b)
+        if($b.enabled -eq $false){
+            $item.Foreground = $script:BrushItemOff
+        } else {
+            $item.Foreground = $script:BrushItemOn
+            $item.FontWeight = "Bold"
+        }
+        [void]$listBezels.Items.Add($item)
+    }
+}
+
+function Clear-Form {
+    $script:CurrentEditBid = $null
+    $tbName.Text=''; $tbPng.Text=''; $tbX.Text=''; $tbY.Text=''; $tbW.Text=''; $tbH.Text=''
+    $cbGroup.SelectedIndex=0
+    $chkEnabled.IsChecked=$true
+    Fill-Presets
+    $listBezels.UnselectAll()
+}
+
+# ============================================================
+#  APPLY LANGUAGE (re-translates all UI elements)
+# ============================================================
+function Apply-Lang {
+    $window.Title = T 'Title'
+    $lTitleBar.Text = T 'Title'
+    $btnLang.Content = $script:CurrentLang.ToUpper()
+    $lAppTitle.Text = T 'AppTitle'
+    $lAppSub.Text = T 'HeaderSub'
+
+    $lListTitle.Text = T 'List'
+    $lListHint.Text = T 'ListHint'
+    $lEditorTitle.Text = T 'Editor'
+    $lName.Text = T 'Name'
+    $lPng.Text = T 'Png'
+    $btnBrowse.Content = T 'Browse'
+    $chkCopy.Content = T 'Copy'
+    $chkEnabled.Content = T 'EnableBezel'
+    $lGroup.Text = T 'Group'
+    $lPreset.Text = T 'Preset'
+    $lX.Text = T 'X'
+    $lY.Text = T 'Y'
+    $lW.Text = T 'W'
+    $lH.Text = T 'H'
+
+    $btnAdd.Content = T 'Add'
+    $btnUpdate.Content = T 'Update'
+    $btnDelete.Content = T 'Delete'
+    $btnClear.Content = T 'Clear'
+    $btnRestoreBase.Content = T 'RestoreBase'
+    $btnApply.Content = T 'Apply'
+
+    $btnReload.Content = T 'Reload'
+    $btnImport.Content = T 'Import'
+    $btnEnableSel.Content = T 'EnableSelected'
+    $btnDisableSel.Content = T 'DisableSelected'
+    $btnCheckPng.Content = T 'CheckPngs'
+    $btnDeleteSel.Content = T 'DeleteSelected'
+
+    # Rebuild dynamic content (groups, presets, list items)
+    $prevGroupIndex = $cbGroup.SelectedIndex
+    Fill-Groups
+    if ($prevGroupIndex -ge 0 -and $prevGroupIndex -lt $cbGroup.Items.Count) {
+        $cbGroup.SelectedIndex = $prevGroupIndex
+    }
+    Fill-Presets
+    Refresh-List
+
+    # Re-translate status (preserve the user's last message in new language)
+    if ($script:LastStatusKey) {
+        Refresh-Status
+    } elseif ([string]::IsNullOrWhiteSpace($lStatus.Text)) {
+        Set-StatusKey 'StatusReady' $script:BrushMuted
+    }
+}
+
+# ============================================================
+#  FORM -> BEZEL
+# ============================================================
 function Read-FormBezel {
-    $name = $tbName.Text.Trim(); if([string]::IsNullOrWhiteSpace($name)){ throw (T 'MsgName') }
+    $name = $tbName.Text.Trim()
+    if([string]::IsNullOrWhiteSpace($name)){ throw (T 'MsgName') }
+    if($name -match '["\t\r\n]'){ throw (T 'MsgNameInvalid') }
     $pngPath = $tbPng.Text.Trim()
     $pngExists = $false
     $pngInBezels = $false
@@ -718,10 +1189,11 @@ function Read-FormBezel {
     if(-not [int]::TryParse($tbY.Text.Trim(),[ref]$y)){ throw (T 'MsgNums') }
     if(-not [int]::TryParse($tbW.Text.Trim(),[ref]$w)){ throw (T 'MsgNums') }
     if(-not [int]::TryParse($tbH.Text.Trim(),[ref]$h)){ throw (T 'MsgNums') }
+
     $copyResult = $null; $pngFile=''
     if(-not [string]::IsNullOrWhiteSpace($pngPath) -and (Test-Path -LiteralPath $pngPath)){
         $pngFromExternalPath = $true
-        if($chkCopy.Checked){
+        if($chkCopy.IsChecked){
             $copyResult = Copy-PngToBezels $pngPath
             $pngFile = $copyResult.FileName
             $pngExists = $true
@@ -734,81 +1206,286 @@ function Read-FormBezel {
         $pngFile = Get-PngDisplayName $pngPath
         $pngInBezels = Test-PngExists $pngFile
         $pngExists = $pngInBezels
-        $copyResult = $null
     }
-    @{ name=$name; sourcePath=$pngPath; png=$pngFile; group=(Get-GroupKey); x=$x; y=$y; w=$w; h=$h; copyResult=$copyResult; pngExists=$pngExists; pngInBezels=$pngInBezels; pngFromExternalPath=$pngFromExternalPath }
+    @{ name=$name; png=$pngFile; group=(Get-GroupKey); x=$x; y=$y; w=$w; h=$h; copyResult=$copyResult; pngExists=$pngExists; pngInBezels=$pngInBezels; pngFromExternalPath=$pngFromExternalPath }
 }
-function Build-StatusExtra($copyResult,$pngExists,$pngFile){ $msg=''; if($copyResult -and $copyResult.Copied){ $msg += "`r`n" + (T 'MsgCopied') + ' ' + $copyResult.FullPath }; if(-not $pngExists -and -not [string]::IsNullOrWhiteSpace($pngFile)){ $msg += "`r`n" + (T 'MsgPngMissing') + $pngFile }; return $msg }
 
-$cbGroup.Add_SelectedIndexChanged({ Fill-Presets; Apply-GroupPreset })
-$cbPreset.Add_SelectedIndexChanged({ Apply-GroupPreset })
-$btnBrowse.Add_Click({ if($ofd.ShowDialog() -eq 'OK'){ $tbPng.Text = $ofd.FileName } })
-$listBezels.Add_SelectedIndexChanged({ if($listBezels.SelectedIndex -lt 0){ return }; $data=Load-Data; $all=@($data.bezels); if($listBezels.SelectedIndex -ge $all.Count){ return }; $b=$all[$listBezels.SelectedIndex]; $script:CurrentEditBid=[string]$b.bid; $tbName.Text=[string]$b.name; $tbPng.Text=[string]$b.png; $tbX.Text=[string]$b.x; $tbY.Text=[string]$b.y; $tbW.Text=[string]$b.w; $tbH.Text=[string]$b.h; $cbGroup.SelectedIndex=(Group-Index $(if([string]::IsNullOrWhiteSpace($b.group)){'PERSONAL'}else{$b.group})); $chkEnabled.Checked=($b.enabled -ne $false); Fill-Presets })
-$btnAdd.Add_Click({ try { $f=Read-FormBezel; $data=Load-Data; $bid=Get-NextBid; $entry=[pscustomobject]@{ bid=$bid; name=$f.name; png=$f.png; group=$f.group; x=$f.x; y=$f.y; w=$f.w; h=$f.h; enabled=$true }; $data=Load-Data; $data.bezels=@(@($data.bezels)+$entry); Save-Data $data; Refresh-List; Clear-Form; Set-StatusKeyEx 'MsgAdded' (Build-StatusExtra $f.copyResult $f.pngExists $f.png) $script:SUCCESS; Write-Log (Get-UiLogText ('Agregado ' + $bid + ' group=' + $f.group)) } catch { Set-Status $_.Exception.Message $script:ERRORC; Write-Log (Get-UiLogText ('Add error: ' + $_.Exception.Message)) } })
-$btnUpdate.Add_Click({ try { if([string]::IsNullOrWhiteSpace($script:CurrentEditBid)){ throw (T 'MsgSelect') }; $f=Read-FormBezel; $data=Load-Data; $found=$false; foreach($b in @($data.bezels)){ if([string]$b.bid -eq $script:CurrentEditBid){ $b.name=$f.name; $b.png=$f.png; $b.group=$f.group; $b.x=$f.x; $b.y=$f.y; $b.w=$f.w; $b.h=$f.h; $b.enabled=$chkEnabled.Checked; if($b.PSObject.Properties['sourcePath']) { $b.PSObject.Properties.Remove('sourcePath') }; $found=$true; break } }; if(-not $found){ throw (T 'MsgSelect') }; Save-Data $data; Refresh-List; Set-StatusKeyEx 'MsgUpdated' (Build-StatusExtra $f.copyResult $f.pngExists $f.png) $script:SUCCESS; Write-Log (Get-UiLogText ('Actualizado ' + $script:CurrentEditBid + ' group=' + $f.group)) } catch { Set-Status $_.Exception.Message $script:ERRORC; Write-Log (Get-UiLogText ('Update error: ' + $_.Exception.Message)) } })
-$btnDelete.Add_Click({ try { if($listBezels.SelectedIndex -lt 0 -or [string]::IsNullOrWhiteSpace($script:CurrentEditBid)){ throw (T 'MsgSelect') }; $ans=[Windows.Forms.MessageBox]::Show((T 'MsgConfirmDelete'),(T 'MsgConfirmTitle'),[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question); if($ans -ne [Windows.Forms.DialogResult]::Yes){ return }; $data=Load-Data; $new=@(); foreach($b in @($data.bezels)){ if([string]$b.bid -ne $script:CurrentEditBid){ $new += $b } }; $data.bezels=$new; Save-Data $data; Refresh-List; Clear-Form; Set-StatusKey 'MsgDeleted' $script:SUCCESS; Write-Log (Get-UiLogText ('Eliminado ' + $script:CurrentEditBid)) } catch { Set-Status $_.Exception.Message $script:ERRORC; Write-Log (Get-UiLogText ('Delete error: ' + $_.Exception.Message)) } })
-$btnClear.Add_Click({ Clear-Form; Set-StatusKey 'StatusReady' $script:MUTED })
-$btnReload.Add_Click({ Refresh-List; Sync-Paths; Set-StatusKey 'MsgLoad' $script:SUCCESS })
-function Import-OtherUserBezels { $ofdImport=New-Object Windows.Forms.OpenFileDialog; $ofdImport.Filter=(T 'JsonFilter'); if($ofdImport.ShowDialog() -ne 'OK'){ return }; try { $raw=Get-Content -LiteralPath $ofdImport.FileName -Raw -Encoding UTF8; $obj=$raw | ConvertFrom-Json; if($null -eq $obj.bezels){ throw (T 'MsgImportInvalid') }; $data=Load-Data; $next=(Get-HighestExistingBidNumber)+1; foreach($b in @($obj.bezels)){ $entry=[pscustomobject]@{ bid=('BID'+$next); name=[string]$b.name; png=[string]$b.png; group=$(if([string]::IsNullOrWhiteSpace([string]$b.group)){'PERSONAL'}else{[string]$b.group}); x=[int]$b.x; y=[int]$b.y; w=[int]$b.w; h=[int]$b.h; enabled=$false }; $data.bezels=@(@($data.bezels)+$entry); $next++ }; Save-Data $data; Refresh-List; Set-StatusKey 'MsgImportDisabled' $script:SUCCESS } catch { Set-Status $_.Exception.Message $script:ERRORC } }
-$btnImport.Add_Click({ Import-OtherUserBezels })
-$btnEnableSel.Add_Click({ try { $sel=@($listBezels.SelectedIndices); if($sel.Count -eq 0){ Set-StatusKey 'MsgSelectEnable' $script:ERRORC; return }; $data=Load-Data; foreach($i in $sel){ $data.bezels[$i].enabled=$true }; Save-Data $data; Refresh-List; Set-StatusKey 'MsgEnabledMulti' $script:SUCCESS } catch { Set-Status $_.Exception.Message $script:ERRORC } })
-$btnDisableSel.Add_Click({ try { $sel=@($listBezels.SelectedIndices); if($sel.Count -eq 0){ Set-StatusKey 'MsgSelectDisable' $script:ERRORC; return }; $data=Load-Data; foreach($i in $sel){ $data.bezels[$i].enabled=$false }; Save-Data $data; Refresh-List; Set-StatusKey 'MsgDisabledMulti' $script:SUCCESS } catch { Set-Status $_.Exception.Message $script:ERRORC } })
-$btnDeleteSel.Add_Click({ try { $sel=@(); foreach($i in $listBezels.SelectedIndices){ $sel += [int]$i }; $sel = @($sel | Sort-Object -Descending | Select-Object -Unique); if($sel.Count -eq 0){ Set-StatusKey 'MsgSelectDelete' $script:ERRORC; return }; $res=[Windows.Forms.MessageBox]::Show((T 'MsgConfirmDeleteMulti'),(T 'MsgConfirmDeleteTitle'),[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning); if($res -ne [Windows.Forms.DialogResult]::Yes){ return }; $data=Load-Data; $keep = New-Object System.Collections.ArrayList; for($j=0; $j -lt @($data.bezels).Count; $j++){ if($sel -notcontains [int]$j){ [void]$keep.Add($data.bezels[$j]) } }; $data.bezels = @($keep); Save-Data $data; Refresh-List; Clear-Form; Set-StatusKey 'MsgDeletedMulti' $script:SUCCESS } catch { Set-Status $_.Exception.Message $script:ERRORC } })
-$btnCheckPng.Add_Click({ try { $data=Load-Data; $missing=@(); foreach($b in @($data.bezels)){ if(-not (Test-PngExists ([string]$b.png))){ $missing += [string]$b.png } }; Refresh-List; if($missing.Count -eq 0){ Set-StatusKey 'MsgPngCheckOk' $script:SUCCESS } else { Set-Status ((T 'MsgPngMissing') + (($missing | Select-Object -Unique) -join ', ')) $script:ERRORC } } catch { Set-Status $_.Exception.Message $script:ERRORC } })
+function Build-StatusExtra($copyResult, $pngExists, $pngFile){
+    $msg = ''
+    if($copyResult -and $copyResult.Copied){
+        $msg += "`r`n" + (T 'MsgCopied') + ' ' + $copyResult.FullPath
+    }
+    if(-not $pngExists -and -not [string]::IsNullOrWhiteSpace($pngFile)){
+        $msg += "`r`n" + (T 'MsgPngMissing') + $pngFile
+    }
+    return $msg
+}
+
+# ============================================================
+#  EVENTS
+# ============================================================
+$cbGroup.Add_SelectionChanged({ Fill-Presets; Apply-GroupPreset })
+$cbPreset.Add_SelectionChanged({ Apply-GroupPreset })
+
+$btnBrowse.Add_Click({
+    $ofd = New-Object Microsoft.Win32.OpenFileDialog
+    $ofd.Filter = (T 'OpenFilter')
+    if($ofd.ShowDialog() -eq $true) { $tbPng.Text = $ofd.FileName }
+})
+
+$listBezels.Add_SelectionChanged({
+    if($listBezels.SelectedIndex -lt 0){ return }
+    $data=Load-Data
+    $all=@($data.bezels)
+    if($listBezels.SelectedIndex -ge $all.Count){ return }
+    $b=$all[$listBezels.SelectedIndex]
+    $script:CurrentEditBid=[string]$b.bid
+    $tbName.Text=[string]$b.name
+    $tbPng.Text=[string]$b.png
+    $tbX.Text=[string]$b.x
+    $tbY.Text=[string]$b.y
+    $tbW.Text=[string]$b.w
+    $tbH.Text=[string]$b.h
+    $cbGroup.SelectedIndex=(Group-Index $(if([string]::IsNullOrWhiteSpace($b.group)){'PERSONAL'}else{$b.group}))
+    $chkEnabled.IsChecked=($b.enabled -ne $false)
+    Fill-Presets
+})
+
+$btnAdd.Add_Click({
+    try {
+        $f=Read-FormBezel
+        $data=Load-Data
+        $bid=Get-NextBid
+        $entry=[pscustomobject]@{ bid=$bid; name=$f.name; png=$f.png; group=$f.group; x=$f.x; y=$f.y; w=$f.w; h=$f.h; enabled=$true }
+        $data.bezels=@(@($data.bezels)+$entry)
+        Save-Data $data
+        Refresh-List
+        Clear-Form
+        Set-StatusKeyEx 'MsgAdded' (Build-StatusExtra $f.copyResult $f.pngExists $f.png) $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnUpdate.Add_Click({
+    try {
+        if([string]::IsNullOrWhiteSpace($script:CurrentEditBid)){ throw (T 'MsgSelect') }
+        $f=Read-FormBezel
+        $data=Load-Data
+        $found=$false
+        foreach($b in @($data.bezels)){
+            if([string]$b.bid -eq $script:CurrentEditBid){
+                $b.name=$f.name; $b.png=$f.png; $b.group=$f.group; $b.x=$f.x; $b.y=$f.y; $b.w=$f.w; $b.h=$f.h; $b.enabled=$chkEnabled.IsChecked
+                $found=$true; break
+            }
+        }
+        if(-not $found){ throw (T 'MsgSelect') }
+        Save-Data $data
+        Refresh-List
+        Set-StatusKeyEx 'MsgUpdated' (Build-StatusExtra $f.copyResult $f.pngExists $f.png) $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnDelete.Add_Click({
+    try {
+        if($listBezels.SelectedIndex -lt 0 -or [string]::IsNullOrWhiteSpace($script:CurrentEditBid)){ throw (T 'MsgSelect') }
+        $res = [System.Windows.MessageBox]::Show((T 'MsgConfirmDelete'), (T 'MsgConfirmTitle'), [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
+        if($res -ne [System.Windows.MessageBoxResult]::Yes){ return }
+        $data=Load-Data
+        $new=@()
+        foreach($b in @($data.bezels)){
+            if([string]$b.bid -ne $script:CurrentEditBid){ $new += $b }
+        }
+        $data.bezels=$new
+        Save-Data $data
+        Refresh-List
+        Clear-Form
+        Set-StatusKey 'MsgDeleted' $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnClear.Add_Click({ Clear-Form; Set-StatusKey 'StatusReady' $script:BrushMuted })
+
+$btnReload.Add_Click({ Refresh-List; Set-StatusKey 'MsgLoad' $script:BrushSuccess })
+
+$btnImport.Add_Click({
+    $ofdImport = New-Object Microsoft.Win32.OpenFileDialog
+    $ofdImport.Filter = (T 'JsonFilter')
+    if($ofdImport.ShowDialog() -ne $true){ return }
+    try {
+        $raw=Get-Content -LiteralPath $ofdImport.FileName -Raw -Encoding UTF8
+        $obj=$raw | ConvertFrom-Json
+        if($null -eq $obj.bezels){ throw (T 'MsgImportInvalid') }
+        $data=Load-Data
+        $next=(Get-HighestExistingBidNumber)+1
+        foreach($b in @($obj.bezels)){
+            $grp = [string]$b.group
+            if([string]::IsNullOrWhiteSpace($grp)){ $grp = 'PERSONAL' }
+            # quotes, tabs and line breaks would break the menu.conf line
+            $nm = ([string]$b.name -replace '["\t\r\n]', ' ').Trim()
+            $entry=[pscustomobject]@{
+                bid=('BID'+$next); name=$nm; png=[string]$b.png; group=$grp
+                x=[int]$b.x; y=[int]$b.y; w=[int]$b.w; h=[int]$b.h; enabled=$false
+            }
+            $data.bezels=@(@($data.bezels)+$entry)
+            $next++
+        }
+        Save-Data $data
+        Refresh-List
+        Set-StatusKey 'MsgImportDisabled' $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnEnableSel.Add_Click({
+    try {
+        $sel=@($listBezels.SelectedItems | ForEach-Object { $listBezels.Items.IndexOf($_) })
+        if($sel.Count -eq 0){ Set-StatusKey 'MsgSelectEnable' $script:BrushError; return }
+        $data=Load-Data
+        foreach($i in $sel){ $data.bezels[$i].enabled=$true }
+        Save-Data $data
+        Refresh-List
+        Set-StatusKey 'MsgEnabledMulti' $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnDisableSel.Add_Click({
+    try {
+        $sel=@($listBezels.SelectedItems | ForEach-Object { $listBezels.Items.IndexOf($_) })
+        if($sel.Count -eq 0){ Set-StatusKey 'MsgSelectDisable' $script:BrushError; return }
+        $data=Load-Data
+        foreach($i in $sel){ $data.bezels[$i].enabled=$false }
+        Save-Data $data
+        Refresh-List
+        Set-StatusKey 'MsgDisabledMulti' $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnDeleteSel.Add_Click({
+    try {
+        $sel=@($listBezels.SelectedItems | ForEach-Object { $listBezels.Items.IndexOf($_) })
+        if($sel.Count -eq 0){ Set-StatusKey 'MsgSelectDelete' $script:BrushError; return }
+        $res=[System.Windows.MessageBox]::Show((T 'MsgConfirmDeleteMulti'),(T 'MsgConfirmDeleteTitle'),[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Warning)
+        if($res -ne [System.Windows.MessageBoxResult]::Yes){ return }
+        $data=Load-Data
+        $keep = New-Object System.Collections.ArrayList
+        for($j=0; $j -lt @($data.bezels).Count; $j++){
+            if($sel -notcontains [int]$j){ [void]$keep.Add($data.bezels[$j]) }
+        }
+        $data.bezels = @($keep)
+        Save-Data $data
+        Refresh-List
+        Clear-Form
+        Set-StatusKey 'MsgDeletedMulti' $script:BrushSuccess
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
+$btnCheckPng.Add_Click({
+    try {
+        $data=Load-Data
+        $missing=@()
+        foreach($b in @($data.bezels)){
+            if(-not (Test-PngExists ([string]$b.png))){ $missing += [string]$b.png }
+        }
+        Refresh-List
+        if($missing.Count -eq 0){
+            Set-StatusKey 'MsgPngCheckOk' $script:BrushSuccess
+        } else {
+            Set-Status ((T 'MsgPngMissing') + (($missing | Select-Object -Unique) -join ', ')) $script:BrushError
+        }
+    } catch {
+        Set-Status $_.Exception.Message $script:BrushError
+    }
+})
+
 $btnRestoreBase.Add_Click({
     try {
         Clear-CustomBezelsFromMenuConf
-        [System.Windows.Forms.MessageBox]::Show((T 'MsgRestoreBaseDone'),(T 'RestoreTitle'),[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        [System.Windows.MessageBox]::Show((T 'MsgRestoreBaseDone'),(T 'RestoreTitle'),[System.Windows.MessageBoxButton]::OK,[System.Windows.MessageBoxImage]::Information) | Out-Null
+        Set-StatusKey 'MsgRestoreBaseDone' $script:BrushSuccess
     } catch {
-        Write-Log ('ERROR RestoreBase ' + $_.Exception.Message)
-        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message,(T 'RestoreTitle'),[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+        Set-Status $_.Exception.Message $script:BrushError
+        [System.Windows.MessageBox]::Show($_.Exception.Message,(T 'RestoreTitle'),[System.Windows.MessageBoxButton]::OK,[System.Windows.MessageBoxImage]::Error) | Out-Null
     }
 })
 
 $btnApply.Add_Click({
     try {
         $data = Load-Data
-        # Pass ALL bezels (enabled + disabled) to Apply-MenuConf. The
-        # function strips every BID line from menu.conf, then re-inserts
-        # only the enabled ones. This keeps menu.conf in sync with the
-        # JSON when the user disables a bezel: its line disappears from
-        # the menu, and re-enabling it brings the line back.
         Apply-MenuConf @($data.bezels)
         $enabledCount = @($data.bezels | Where-Object { $_.enabled -ne $false }).Count
-        $msg = if ($enabledCount -gt 0) { T 'MsgApplied' } else { T 'MsgNoBezels' }
-        Set-Status $msg $script:SUCCESS
-        [Windows.Forms.MessageBox]::Show($msg, $form.Text, [Windows.Forms.MessageBoxButtons]::OK, [Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        if ($enabledCount -gt 0) {
+            Set-StatusKey 'MsgApplied' $script:BrushSuccess
+            [System.Windows.MessageBox]::Show((T 'MsgApplied'), (T 'Title'), [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+        } else {
+            Set-StatusKey 'MsgNoBezels' $script:BrushSuccess
+            [System.Windows.MessageBox]::Show((T 'MsgNoBezels'), (T 'Title'), [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+        }
     } catch {
-        Set-Status $_.Exception.Message $script:ERRORC
-        Write-Log ('Apply error: ' + $_.Exception.Message)
+        Set-Status $_.Exception.Message $script:BrushError
     }
 })
 
-# ============================================================
-#  LANGUAGE TOGGLE (modificado para guardar el idioma)
-# ============================================================
-$btnEN.Add_Click({
-    Apply-Lang 'EN'
-    Save-GUILanguage 'EN'
+# Language cycling button
+$btnLang.Add_Click({
+    $avail = @(Get-AvailableLanguages)
+    if ($avail.Count -eq 0) { return }
+    $cur = Get-CurrentLanguage
+    $idx = [array]::IndexOf($avail, $cur)
+    $next = $avail[($idx + 1) % $avail.Count]
+    if (-not (Set-CurrentLanguage -Lang $next)) {
+        Set-Status (T 'LanguageWriteFailed') $script:BrushError
+        return
+    }
+    $script:CurrentLang = $next
+    Load-LangDict $next
+    Apply-Lang
 })
 
-$btnES.Add_Click({
-    Apply-Lang 'ES'
-    Save-GUILanguage 'ES'
-})
+$btnMin.Add_Click({ $window.WindowState = 'Minimized' })
+$btnX.Add_Click({ $window.Close() })
+$titleBar.Add_MouseLeftButtonDown({ try { $window.DragMove() } catch {} })
 
 # ============================================================
-#  INIT
+#  STARTUP
 # ============================================================
 Ensure-Dirs
-Load-Data | Out-Null
+$script:CurrentLang = Get-CurrentLanguage
+Load-LangDict $script:CurrentLang
+try {
+    Load-Data | Out-Null
+} catch {
+    [System.Windows.MessageBox]::Show("Startup error:`r`n" + $_.Exception.Message, "Error", 'OK', 'Error') | Out-Null
+    exit 1
+}
 
-# Cargar idioma guardado
-$savedLang = Load-GUILanguage
-Apply-Lang $savedLang
+# Initial Apply-Lang call populates everything
+Apply-Lang
+Set-StatusKey 'StatusReady' $script:BrushMuted
 
-Refresh-List
-Clear-Form
-Write-Log ('STARTUP FINAL-PURPLE-BG-ORIGBUTTONS toolsDir=' + $script:ToolsDir + ' managerDir=' + $script:ManagerDir + ' bezelsDir=' + $script:BezelsDir + ' rootDir=' + $script:RootDir + ' menuExists=' + (Test-Path -LiteralPath $script:MenuConfPath) + ' json=' + $script:JsonPath)
-try { if($script:OwnerForm){ $null = $script:OwnerForm.Show() } } catch {}
-[System.Windows.Forms.Application]::Run($form)
+# Load the app icon (title bar image + taskbar icon)
+$script:AppIcon = Get-AppIcon
+if ($script:AppIcon) {
+    $window.Icon = $script:AppIcon
+    $titleIconImage.Source = $script:AppIcon
+    $titleIconImage.Visibility = [System.Windows.Visibility]::Visible
+    $titleIconPlaceholder.Visibility = [System.Windows.Visibility]::Collapsed
+}
+
+try {
+    [void]$window.ShowDialog()
+} catch {
+    [System.Windows.MessageBox]::Show("Startup error:`r`n" + $_.Exception.Message + "`r`n`r`n" + $_.ScriptStackTrace, "Error", 'OK', 'Error') | Out-Null
+    exit 1
+}

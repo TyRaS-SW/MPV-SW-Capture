@@ -127,7 +127,7 @@ Stretch Window=Estirar Ventana
 # ============================================================
 #  CAPTURE
 # ============================================================
-Take Screenshot=Tomar Captura de Pantalla
+Take Window Screenshot=Tomar Captura de Ventana
 Record Video=Grabar Video
 
 # ============================================================
@@ -166,6 +166,8 @@ Audio plugin:=Plugin de audio:
 #  OTHERS - TOOLS
 # ============================================================
 TOOLS=HERRAMIENTAS
+Open Capture Card Check=Abrir Revisión de Capturadora
+Open Capture Rescue=Abrir Rescate de Capturadora
 Open Bezel Manager=Abrir Administrador de Marcos
 Open Video Manager=Abrir Administrador de Video
 Open FFPlay Stream Helper=Abrir Asistente FFPlay Stream
@@ -207,3 +209,28 @@ OSD Hidden Mode=Ocultar OSD
 #  COMMANDS - URLs
 # ============================================================
 https://tyras-sw.github.io/MPV-SW-Capture/=https://tyras-sw.github.io/MPV-SW-Capture/?lang=es
+
+# ============================================================
+#  MENU OPTIONS
+# ============================================================
+MENU OPTIONS=OPCIONES DEL MENU
+THEMES=TEMAS
+Default Theme=Tema por Defecto
+Slate blue, coral accent=Azul pizarra, acento coral
+Midnight=Medianoche
+OLED blue-black, violet accent=Azul-negro OLED, acento violeta
+Cyberpunk=Cyberpunk
+Neon magenta, cyan and lime=Magenta neón, cian y lim
+Retro=Retro
+Soft green terminal, muted amber=Terminal verde suave, ámbar tenue
+Smart TV=Smart TV
+Charcoal with TV-style blue focus=Gris carbón con enfoque azul estilo televisor
+Light=Luminoso
+Mid gray, dark text, rose accent=Gris medio, texto oscuro, acento rosa
+Christmas=Navidad
+Santa red, tree green and gold=Rojo Papá Noel, verde árbol y dorado
+Halloween=Halloween
+Pumpkin orange, black and slime green=Naranja calabaza, negro y verde viscoso
+New Year=Año Nuevo
+Black tie: gold, silver and champagne=Etiqueta negra: dorado, plateado y champán
+Disable Date Themes=Desactivar Temas por Fecha

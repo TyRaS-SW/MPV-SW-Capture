@@ -1,0 +1,46 @@
+# Cyberpunk theme.
+
+label = Cyberpunk
+icon = 🌆
+desc = Neon magenta, cyan and yellow
+
+swatch = edge accent blue amber
+
+panel = 0D0B1A
+edge = 2A1B4D
+active = 1F1442
+card = 140F2B
+cardedge = 3B2670
+track = 241A45
+hi = F5F0FF
+text = D0C4F5
+dim = 9B8AC9
+faint = 6B5C9E
+accent = FF2BD6
+blue = 00E5FF
+green = 39FF14
+amber = FFE600
+btn_yellow = FFE600
+btn_hover = FF6A00
+btn_black = 000000
+dark_red = FF1744
+close_hover = B3003C
+mute_hover = C9B800
+
+art = sun       dx=168  ext=21  y=25
+art = building  dx=8  ext=8  w=16  h=30  seed=1  c=00E5FF
+art = building  dx=24.5  ext=7  w=14  h=36  seed=2  c=FF2BD6  antenna=1
+art = building  dx=42  ext=9  w=18  h=24  seed=3  c=FFE600
+art = building  dx=59  ext=6.5  w=13  h=34  seed=4  c=00E5FF
+art = building  dx=75  ext=8  w=16  h=44  seed=5  c=FF2BD6
+art = building  dx=91.5  ext=7  w=14  h=26  seed=6  c=FFE600
+art = building  dx=109  ext=9  w=18  h=36  seed=7  c=00E5FF  antenna=1
+art = building  dx=125.5  ext=6  w=12  h=22  seed=8  c=FF2BD6
+art = building  dx=140.5  ext=7.5  w=15  h=28  seed=9  c=FFE600
+art = building  dx=156  ext=6.5  w=13  h=18  seed=10  c=00E5FF
+art = star      dx=206  ext=5  y=30  r=4  c=00E5FF
+art = car       dx=224  ext=9  y=15
+art = star      dx=252  ext=5  y=34  r=4.5  c=FF2BD6
+art = star      dx=274  ext=5  y=10  r=4  c=FFE600
+art = car       dx=298  ext=9  y=28  s=0.8
+art = star      dx=324  ext=5  y=14  r=4.5  c=00E5FF
