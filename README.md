@@ -118,7 +118,7 @@ Prefer the older manual method?
 
 | Custom Menu | Shader + Shape example |
 |-------------|------------------------|
-| ![Custom Menu](assets/mpv-sw-capture2.jpg) | ![Shader example](assets/mpv-sw-capture3.jpg) |
+| ![Custom Menu](assets/msc_menu.jpg) | ![Shader example](assets/mpv-sw-capture3.jpg) |
 | *Right‑click / ESC menu with shaders, bezels, crop, window and capture options.* | *Example of a CRT‑style shader + CRT Curved Shape applied through MPV‑SW‑Capture.* |
 
 | Bezel example | Crop example |
