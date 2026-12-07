@@ -4,7 +4,7 @@
 
 Una aplicación completa y lista para usar **impulsada por MPV** para Windows que convierte prácticamente cualquier tarjeta de captura en una experiencia de juego de consola de baja latencia — con shaders, bezels, recortes, temas, herramientas y personalización sin límites.
 
-![Logotipo de MPV‑SW‑Capture](assets/msc_menu_es.jpg)
+![Logotipo de MPV‑SW‑Capture](../assets/msc_menu_es.jpg)
 
 > 🎮 Funciona con **cualquier consola HDMI** · 🖥️ Funciona con **cualquier tarjeta de captura** — USB o PCI, de gama básica o alta
 
@@ -115,17 +115,17 @@ La guía cubre todo: descargar la versión, ejecutar `1_INSTALLER_MSC_First-Usag
 
 | Menú personalizado | Ejemplo de shader + forma |
 |-------------|------------------------|
-| ![Menú personalizado](assets/msc_menu_es.jpg) | ![Ejemplo de shader](assets/mpv-sw-capture3.jpg) |
+| ![Menú personalizado](../assets/msc_menu_es.jpg) | ![Ejemplo de shader](../assets/mpv-sw-capture3.jpg) |
 | *Menú con clic derecho / ESC con shaders, bezels, recorte, opciones de ventana y captura.* | *Ejemplo de un shader de estilo CRT + forma curva CRT aplicada mediante MPV‑SW‑Capture.* |
 
 | Ejemplo de bezel | Ejemplo de recorte |
 |---------------|--------------|
-| ![Ejemplo de bezel](assets/mpv-sw-capture4.jpg) | ![Ejemplo de recorte](assets/mpv-sw-capture5.jpg) |
+| ![Ejemplo de bezel](../assets/mpv-sw-capture4.jpg) | ![Ejemplo de recorte](../assets/mpv-sw-capture5.jpg) |
 | *Ejemplo de bezel aplicado alrededor de la imagen capturada para un aspecto más auténtico.* | *Ventana recortada para coincidir con una resolución de GB en NSO, usando los presets de recorte. Perfecto si no quieres los bordes normales.* |
 
 | Ejemplo de ventana estirada | Ejemplo de combinación |
 |------------------------|---------------------|
-| ![Ejemplo de ventana estirada](assets/mpv-sw-capture6.jpg) | ![Ejemplo de combinación](assets/mpv-sw-capture7.jpg) |
+| ![Ejemplo de ventana estirada](../assets/mpv-sw-capture6.jpg) | ![Ejemplo de combinación](../assets/mpv-sw-capture7.jpg) |
 | *Opción Stretch Window activada para llenar más la pantalla mientras se mantiene visible la captura.* | *Ejemplo de una combinación de Shader + Crop (a 4:3) + Stretch. Crop no se puede mezclar con Bezel.* |
 
 > Las imágenes de bezel incluidas en este proyecto son marcos genéricos de estilo CRT/portátil (creados/editados para este proyecto) y no son recursos oficiales de ninguna consola o juego. Son solo superposiciones decorativas.
