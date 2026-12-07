@@ -38,11 +38,11 @@
     "items": {
       "menu":             { "label": "Menú",                "title": "Menú Personalizado",    "desc": "Accede a todas las opciones con un clic derecho o ESC. Gestiona shaders, formas, recortes y más.", "image": "assets/demo/1_menu_es.jpg" },
       "recording":        { "label": "Grabación",           "title": "Grabación",             "desc": "Graba tu juego en cualquier momento, con el tiempo definido en el Setup.", "image": "assets/demo/10_record_es.jpg" },
-      "escalado":         { "label": "Escalado",            "title": "Resolución de Entrada", "desc": "Escala la captura hasta 4K usando CPU o GPU sin latencia extra.", "image": "assets/demo/17_escalado.jpg" },
-      "temas":            { "label": "Temas",               "title": "Temas del Menú",        "desc": "Personaliza el aspecto del menú con 9 temas distintos, incluyendo temas automáticos de festividades.", "image": "assets/demo/18_temas.jpg" },
+      "escalado":         { "label": "Escalado",            "title": "Resolución de Entrada", "desc": "Escala la captura hasta 4K usando CPU o GPU sin latencia extra.", "image": "assets/demo/17_scale_es.jpg" },
+      "temas":            { "label": "Temas",               "title": "Temas del Menú",        "desc": "Personaliza el aspecto del menú con 9 temas distintos, incluyendo temas automáticos de festividades.", "image": "assets/demo/18_themes_es.jpg" },
       
       "fullscreen":       { "label": "Pantalla Completa",   "title": "Pantalla Completa",     "desc": "Cambia de ventana a Pantalla Completa, tan solo haciendo doble clic o en las opciones del menú.", "image": "assets/demo/12_fullscreen.jpg" },
-      "minimode":         { "label": "Modo Mini",           "title": "Modo Mini",             "desc": "Cambia la ventana a un 30% de la imagen + Siempre Visible. Ideal para tener la pantalla en miniatura activa.", "image": "assets/demo/13_minimode.jpg" },
+      "minimode":         { "label": "Modo Mini",           "title": "Modo Mini",             "desc": "Cambia la ventana a un 30% de la imagen + Siempre Visible. Ideal para tener la pantalla en miniatura activa.", "image": "assets/demo/13_minimode_es.jpg" },
       "mirrormode":       { "label": "Modo Espejo",         "title": "Modo Espejo",           "desc": "Invierte horizontalmente el contenido de la pantalla.", "image": "assets/demo/14_mirrormode.jpg" },
       "stretchwin":       { "label": "Estirar Ventana",     "title": "Estirar Ventana",       "desc": "Aumenta el ancho de la ventana de 16:9 a 21:9, estirando la imagen.", "image": "assets/demo/9_stretchwin.jpg" },
       "rotation":         { "label": "Rotación",            "title": "Rotación",              "desc": "Rota la ventana en sentido horario o antihorario.", "image": "assets/demo/11_rotation.jpg" },
