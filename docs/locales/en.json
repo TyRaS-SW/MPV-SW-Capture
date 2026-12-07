@@ -36,22 +36,28 @@
     "pause": "⏸ Pause",
     "play": "▶ Auto",
     "items": {
-      "menu":             { "label": "Menu",                "title": "Custom Menu",            "desc": "Access all options with a right-click or ESC. Manage shaders, shapes, crops and more." },
-      "fullscreen":       { "label": "Fullscreen",          "title": "Fullscreen",             "desc": "Switch from window to Fullscreen, just by double-clicking or in the menu options." },
-      "minimode":         { "label": "Mini Mode",           "title": "Mini Mode",              "desc": "Switch to a 30% window + Always on Top. Ideal for keeping an active mini preview." },
-      "mirrormode":       { "label": "Mirror Mode",         "title": "Mirror Mode",            "desc": "Horizontally mirror the screen content." },
-      "stretchwin":       { "label": "Stretch Window",      "title": "Stretch Window",         "desc": "Widen the window from 16:9 to 21:9, stretching the image." },
-      "recording":        { "label": "Recording",           "title": "Recording",              "desc": "Record your gameplay at any time, with the time set in the Setup." },
-      "rotation":         { "label": "Rotation",            "title": "Rotation",               "desc": "Rotate the window clockwise or counterclockwise." },
-      "shader":           { "label": "Shaders",             "title": "Shaders",                "desc": "Apply unique visual effects: CRT, VHS, and more for a retro or cinematic look." },
-      "shape":            { "label": "Shapes",              "title": "Shapes",                 "desc": "Change the window shape to give it a unique style." },
-      "crop":             { "label": "Crops",               "title": "Crops",                  "desc": "Crop part of the window to adjust the desired size, based on NSO or others." },
-      "bezel":            { "label": "Bezels",              "title": "Bezels",                 "desc": "Overlay decorative borders for an authentic retro classic system look." },
-      "shaderbezel":      { "label": "Shader+Bezel",        "title": "Shader + Bezel",         "desc": "Combine shaders with bezels for a more complete visual effect." },
-      "shadershapebezel": { "label": "Shader+Shape+Bezel",  "title": "Shader + Shape + Bezel", "desc": "Combine shaders, shapes and bezels for the ultimate visual customization." },
-      "shadercrop":       { "label": "Shader+Crop",         "title": "Shader + Crop",          "desc": "Combine shaders with crops to adjust the image and visual effect." },
-      "shadercropform":   { "label": "Shader+Crop+Shape",   "title": "Shader + Crop + Shape",  "desc": "Combine shaders, crops and shapes for maximum customization." },
-      "fitbezel":         { "label": "Fit 16:9 to Bezel",   "title": "Fit 16:9 to Bezel",      "desc": "Fit any 16:9 screen into a bezel without cutting the image." }
+      "menu":             { "label": "Menu",                "title": "Custom Menu",            "desc": "Access all options with a right-click or ESC. Manage shaders, shapes, crops and more.", "image": "assets/demo/1_menu.jpg" },
+      "recording":        { "label": "Recording",           "title": "Recording",              "desc": "Record your gameplay at any time, with the time set in the Setup.", "image": "assets/demo/10_record.jpg" },
+      "escalado":         { "label": "Scaling",             "title": "Input Resolution",       "desc": "Scale the capture up to 4K using CPU or GPU without extra latency.", "image": "assets/demo/17_escalado.jpg" },
+      "temas":            { "label": "Themes",              "title": "Menu Themes",            "desc": "Customize the menu look with 9 different themes, including automatic holiday themes.", "image": "assets/demo/18_temas.jpg" },
+      
+      "fullscreen":       { "label": "Fullscreen",          "title": "Fullscreen",             "desc": "Switch from window to Fullscreen, just by double-clicking or in the menu options.", "image": "assets/demo/12_fullscreen.jpg" },
+      "minimode":         { "label": "Mini Mode",           "title": "Mini Mode",              "desc": "Switch to a 30% window + Always on Top. Ideal for keeping an active mini preview.", "image": "assets/demo/13_minimode.jpg" },
+      "mirrormode":       { "label": "Mirror Mode",         "title": "Mirror Mode",            "desc": "Horizontally mirror the screen content.", "image": "assets/demo/14_mirrormode.jpg" },
+      "stretchwin":       { "label": "Stretch Window",      "title": "Stretch Window",         "desc": "Widen the window from 16:9 to 21:9, stretching the image.", "image": "assets/demo/9_stretchwin.jpg" },
+      "rotation":         { "label": "Rotation",            "title": "Rotation",               "desc": "Rotate the window clockwise or counterclockwise.", "image": "assets/demo/11_rotation.jpg" },
+      
+      "shader":           { "label": "Shaders",             "title": "Shaders",                "desc": "Apply unique visual effects: CRT, VHS, and more for a retro or cinematic look.", "image": "assets/demo/2_shader.jpg" },
+      "shape":            { "label": "Shapes",              "title": "Shapes",                 "desc": "Change the window shape to give it a unique style.", "image": "assets/demo/3_shape.jpg" },
+      "crop":             { "label": "Crops",               "title": "Crops",                  "desc": "Crop part of the window to adjust the desired size, based on NSO or others.", "image": "assets/demo/4_crop.jpg" },
+      "fitcrop":          { "label": "Fit 16:9 to Crop",    "title": "Fit 16:9 to Crop",       "desc": "Fit the 16:9 image perfectly inside any crop area without stretching.", "image": "assets/demo/19_fitcrop.jpg" },
+      "bezel":            { "label": "Bezels",              "title": "Bezels",                 "desc": "Overlay decorative borders for an authentic retro classic system look.", "image": "assets/demo/5_bezel.jpg" },
+      "fitbezel":         { "label": "Fit 16:9 to Bezel",   "title": "Fit 16:9 to Bezel",      "desc": "Fit any 16:9 screen into a bezel without cutting the image.", "image": "assets/demo/16_fitbezel.jpg" },
+      
+      "shaderbezel":      { "label": "Shader+Bezel",        "title": "Shader + Bezel",         "desc": "Combine shaders with bezels for a more complete visual effect.", "image": "assets/demo/6_shaderbezel.jpg" },
+      "shadershapebezel": { "label": "Shader+Shape+Bezel",  "title": "Shader + Shape + Bezel", "desc": "Combine shaders, shapes and bezels for the ultimate visual customization.", "image": "assets/demo/15_shadershapebezel.jpg" },
+      "shadercrop":       { "label": "Shader+Crop",         "title": "Shader + Crop",          "desc": "Combine shaders with crops to adjust the image and visual effect.", "image": "assets/demo/7_shadercrop.jpg" },
+      "shadercropform":   { "label": "Shader+Crop+Shape",   "title": "Shader + Crop + Shape",  "desc": "Combine shaders, crops and shapes for maximum customization.", "image": "assets/demo/8_shadercropform.jpg" }
     }
   },
   "features": {

@@ -154,7 +154,7 @@ footer .social-links a.support-icon:hover{color:#ea4aaa}
 .monitor-wrapper{display:flex;justify-content:center;margin-bottom:1rem}
 .monitor-screen{background:#000;border-radius:8px;overflow:hidden;width:80%;display:flex;align-items:center;justify-content:center;position:relative;border:2px solid var(--border-color)}
 .monitor-screen img{width:100%;height:100%;object-fit:contain;display:block}
-.demo-controls{display:flex;flex-direction:column;align-items:center;gap:.2rem;margin-top:.8rem}
+.demo-controls{display:flex;flex-direction:column;align-items:center;gap:.5rem;margin-top:.8rem}
 .demo-row{display:flex;flex-wrap:wrap;justify-content:center;gap:.4rem}
 .demo-row button{background:transparent;border:1.5px solid var(--border-color);color:var(--text-secondary);padding:.3rem .7rem;border-radius:40px;font-weight:600;cursor:pointer;transition:.2s;font-family:inherit;font-size:.75rem;white-space:nowrap;display:inline-flex;align-items:center;gap:.3rem}
 .demo-row button:hover{border-color:var(--accent-gold);color:var(--text-primary)}
@@ -262,12 +262,14 @@ footer .social-links a.support-icon:hover{color:#ea4aaa}
   <p class="demo-subtitle" data-i18n="demo.subtitle"></p>
   <div class="monitor-wrapper">
     <div class="monitor-screen">
-      <img id="demoImage" src="assets/demo/1_menu.jpg" alt="" loading="lazy" decoding="async">
+      <img id="demoImage" src="" alt="" loading="lazy" decoding="async">
     </div>
   </div>
   <div class="demo-controls">
     <div class="demo-row" id="row1"></div>
     <div class="demo-row" id="row2"></div>
+    <div class="demo-row" id="row3"></div>
+    <div class="demo-row" id="row4"></div>
   </div>
   <div class="dot-controls" id="dotControls"></div>
   <div class="demo-description">
@@ -622,22 +624,32 @@ function abrirModalDesdeURL() {
    INTERACTIVE DEMO
    ============================================================ */
 const demoData = [
-  { id:'menu',             icon:'fa-bars',            color:'#c8963e', images:{es:'assets/demo/1_menu_es.jpg', en:'assets/demo/1_menu.jpg'} },
-  { id:'fullscreen',       icon:'fa-expand',          color:'#00b894', images:{all:'assets/demo/12_fullscreen.jpg'} },
-  { id:'minimode',         icon:'fa-window-minimize', color:'#fdcb6e', images:{all:'assets/demo/13_minimode.jpg'} },
-  { id:'mirrormode',       icon:'🪞',                  color:'#f0ad4e', images:{all:'assets/demo/14_mirrormode.jpg'} },
-  { id:'stretchwin',       icon:'fa-arrows-alt-h',    color:'#f0ad4e', images:{all:'assets/demo/9_stretchwin.jpg'} },
-  { id:'recording',        icon:'fa-video',           color:'#ff6b6b', images:{es:'assets/demo/10_record_es.jpg', en:'assets/demo/10_record.jpg'} },
-  { id:'rotation',         icon:'fa-undo',            color:'#a29bfe', images:{all:'assets/demo/11_rotation.jpg'} },
-  { id:'shader',           icon:'fa-palette',         color:'#fd79a8', images:{all:'assets/demo/2_shader.jpg'} },
-  { id:'shape',            icon:'fa-cube',            color:'#00b894', images:{all:'assets/demo/3_shape.jpg'} },
-  { id:'crop',             icon:'fa-crop-alt',        color:'#fdcb6e', images:{all:'assets/demo/4_crop.jpg'} },
-  { id:'bezel',            icon:'fa-image',           color:'#74b9ff', images:{all:'assets/demo/5_bezel.jpg'} },
-  { id:'shaderbezel',      icon:'fa-layer-group',     color:'#e17055', images:{all:'assets/demo/6_shaderbezel.jpg'} },
-  { id:'shadershapebezel', icon:'fa-magic',           color:'#a29bfe', images:{all:'assets/demo/15_shadershapebezel.jpg'} },
-  { id:'shadercrop',       icon:'fa-object-group',    color:'#00cec9', images:{all:'assets/demo/7_shadercrop.jpg'} },
-  { id:'shadercropform',   icon:'fa-cubes',           color:'#a29bfe', images:{all:'assets/demo/8_shadercropform.jpg'} },
-  { id:'fitbezel',         icon:'fa-vector-square',   color:'#00cec9', images:{all:'assets/demo/16_fitbezel.jpg'} }
+  /* Fila 1: Opciones del menú */
+  { id:'menu',             icon:'fa-bars',              color:'#c8963e' },
+  { id:'recording',        icon:'fa-video',             color:'#ff6b6b' },
+  { id:'escalado',         icon:'fa-expand-arrows-alt', color:'#00b894' },
+  { id:'temas',            icon:'fa-palette',           color:'#fdcb6e' },
+  
+  /* Fila 2: Opciones de ventana */
+  { id:'fullscreen',       icon:'fa-expand',            color:'#00b894' },
+  { id:'minimode',         icon:'fa-window-minimize',   color:'#fdcb6e' },
+  { id:'mirrormode',       icon:'🪞',                    color:'#f0ad4e' },
+  { id:'stretchwin',       icon:'fa-arrows-alt-h',      color:'#f0ad4e' },
+  { id:'rotation',         icon:'fa-undo',              color:'#a29bfe' },
+  
+  /* Fila 3: Opciones visuales */
+  { id:'shader',           icon:'fa-magic',             color:'#fd79a8' },
+  { id:'shape',            icon:'fa-cube',              color:'#00b894' },
+  { id:'crop',             icon:'fa-crop-alt',          color:'#fdcb6e' },
+  { id:'fitcrop',          icon:'fa-vector-square',     color:'#00cec9' },
+  { id:'bezel',            icon:'fa-image',             color:'#74b9ff' },
+  { id:'fitbezel',         icon:'fa-vector-square',     color:'#00cec9' },
+  
+  /* Fila 4: Combinaciones */
+  { id:'shaderbezel',      icon:'fa-layer-group',       color:'#e17055' },
+  { id:'shadershapebezel', icon:'fa-magic',             color:'#a29bfe' },
+  { id:'shadercrop',       icon:'fa-object-group',      color:'#00cec9' },
+  { id:'shadercropform',   icon:'fa-cubes',             color:'#a29bfe' }
 ];
 
 let currentMode = 0;
@@ -645,11 +657,6 @@ let autoInterval = null;
 let isAutoPlaying = true;
 const AUTO_DELAY = 9000;
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-function getDemoImage(item) {
-  if (item.images.all) return item.images.all;
-  return item.images[currentLang] || item.images.en || '';
-}
 
 function crearBoton(item, index) {
   const btn = document.createElement('button');
@@ -673,15 +680,25 @@ function crearDot(index) {
 }
 
 function generarControles() {
-  const row1 = $('#row1'), row2 = $('#row2'), dots = $('#dotControls');
-  if (!row1) return;
+  const row1 = $('#row1'), row2 = $('#row2'), row3 = $('#row3'), row4 = $('#row4'), dots = $('#dotControls');
+  if (!row1 || !row4) return;
+  
   row1.innerHTML = '';
   row2.innerHTML = '';
+  row3.innerHTML = '';
+  row4.innerHTML = '';
   dots.innerHTML = '';
+  
   demoData.forEach((item, i) => {
-    (i < 7 ? row1 : row2).appendChild(crearBoton(item, i));
+    const btn = crearBoton(item, i);
+    if (i < 4) row1.appendChild(btn);
+    else if (i < 9) row2.appendChild(btn);
+    else if (i < 15) row3.appendChild(btn);
+    else row4.appendChild(btn);
+    
     crearDot(i);
   });
+  
   actualizarActivos();
 }
 
@@ -695,8 +712,9 @@ function actualizarDemo() {
   const d = demoData[currentMode];
   const item = currentLocale.demo?.items?.[d.id] || {};
   const img = $('#demoImage');
+  
   if (img) {
-    img.src = getDemoImage(d);
+    img.src = item.image || ''; 
     img.alt = item.title || d.id;
   }
   $('#demoTitle').textContent = item.title || '';

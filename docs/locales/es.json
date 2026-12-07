@@ -36,22 +36,28 @@
     "pause": "⏸ Pausar",
     "play": "▶ Auto",
     "items": {
-      "menu":             { "label": "Menú",                "title": "Menú Personalizado",    "desc": "Accede a todas las opciones con un clic derecho o ESC. Gestiona shaders, formas, recortes y más." },
-      "fullscreen":       { "label": "Pantalla Completa",   "title": "Pantalla Completa",     "desc": "Cambia de ventana a Pantalla Completa, tan solo haciendo doble clic o en las opciones del menú." },
-      "minimode":         { "label": "Modo Mini",           "title": "Modo Mini",             "desc": "Cambia la ventana a un 30% de la imagen + Siempre Visible. Ideal para tener la pantalla en miniatura activa." },
-      "mirrormode":       { "label": "Modo Espejo",         "title": "Modo Espejo",           "desc": "Invierte horizontalmente el contenido de la pantalla." },
-      "stretchwin":       { "label": "Estirar Ventana",     "title": "Estirar Ventana",       "desc": "Aumenta el ancho de la ventana de 16:9 a 21:9, estirando la imagen." },
-      "recording":        { "label": "Grabación",           "title": "Grabación",             "desc": "Graba tu juego en cualquier momento, con el tiempo definido en el Setup." },
-      "rotation":         { "label": "Rotación",            "title": "Rotación",              "desc": "Rota la ventana en sentido horario o antihorario." },
-      "shader":           { "label": "Shaders",             "title": "Shaders",               "desc": "Aplica efectos visuales únicos: CRT, VHS, y más para darle un toque retro o cinematográfico." },
-      "shape":            { "label": "Formas",              "title": "Formas",                "desc": "Cambia la forma de la ventana para darle un estilo único." },
-      "crop":             { "label": "Recortes",            "title": "Recortes",              "desc": "Recorta parte de la ventana para ajustar el tamaño deseado, basado en NSO u otros." },
-      "bezel":            { "label": "Marcos",              "title": "Marcos",                "desc": "Superpone bordes decorativos para un aspecto auténtico de sistemas clásicos retro." },
-      "shaderbezel":      { "label": "Shader+Marco",        "title": "Shader + Marco",        "desc": "Combina shaders con marcos para un efecto visual más completo." },
-      "shadershapebezel": { "label": "Shader+Forma+Marco",  "title": "Shader + Forma + Marco","desc": "Combina shaders, formas y marcos para el máximo nivel de personalización visual." },
-      "shadercrop":       { "label": "Shader+Recorte",      "title": "Shader + Recorte",      "desc": "Combina shaders con recortes para ajustar la imagen y el efecto visual." },
-      "shadercropform":   { "label": "Shader+Recorte+Forma","title": "Shader + Recorte + Forma","desc": "Combina shaders, recortes y formas para la máxima personalización." },
-      "fitbezel":         { "label": "Ajustar 16:9 a Marco","title": "Ajustar 16:9 a Marco",  "desc": "Ajusta cualquier pantalla 16:9 en un marco sin cortar la imagen." }
+      "menu":             { "label": "Menú",                "title": "Menú Personalizado",    "desc": "Accede a todas las opciones con un clic derecho o ESC. Gestiona shaders, formas, recortes y más.", "image": "assets/demo/1_menu_es.jpg" },
+      "recording":        { "label": "Grabación",           "title": "Grabación",             "desc": "Graba tu juego en cualquier momento, con el tiempo definido en el Setup.", "image": "assets/demo/10_record_es.jpg" },
+      "escalado":         { "label": "Escalado",            "title": "Resolución de Entrada", "desc": "Escala la captura hasta 4K usando CPU o GPU sin latencia extra.", "image": "assets/demo/17_escalado.jpg" },
+      "temas":            { "label": "Temas",               "title": "Temas del Menú",        "desc": "Personaliza el aspecto del menú con 9 temas distintos, incluyendo temas automáticos de festividades.", "image": "assets/demo/18_temas.jpg" },
+      
+      "fullscreen":       { "label": "Pantalla Completa",   "title": "Pantalla Completa",     "desc": "Cambia de ventana a Pantalla Completa, tan solo haciendo doble clic o en las opciones del menú.", "image": "assets/demo/12_fullscreen.jpg" },
+      "minimode":         { "label": "Modo Mini",           "title": "Modo Mini",             "desc": "Cambia la ventana a un 30% de la imagen + Siempre Visible. Ideal para tener la pantalla en miniatura activa.", "image": "assets/demo/13_minimode.jpg" },
+      "mirrormode":       { "label": "Modo Espejo",         "title": "Modo Espejo",           "desc": "Invierte horizontalmente el contenido de la pantalla.", "image": "assets/demo/14_mirrormode.jpg" },
+      "stretchwin":       { "label": "Estirar Ventana",     "title": "Estirar Ventana",       "desc": "Aumenta el ancho de la ventana de 16:9 a 21:9, estirando la imagen.", "image": "assets/demo/9_stretchwin.jpg" },
+      "rotation":         { "label": "Rotación",            "title": "Rotación",              "desc": "Rota la ventana en sentido horario o antihorario.", "image": "assets/demo/11_rotation.jpg" },
+      
+      "shader":           { "label": "Shaders",             "title": "Shaders",               "desc": "Aplica efectos visuales únicos: CRT, VHS, y más para darle un toque retro o cinematográfico.", "image": "assets/demo/2_shader.jpg" },
+      "shape":            { "label": "Formas",              "title": "Formas",                "desc": "Cambia la forma de la ventana para darle un estilo único.", "image": "assets/demo/3_shape.jpg" },
+      "crop":             { "label": "Recortes",            "title": "Recortes",              "desc": "Recorta parte de la ventana para ajustar el tamaño deseado, basado en NSO u otros.", "image": "assets/demo/4_crop.jpg" },
+      "fitcrop":          { "label": "Ajustar 16:9 a Recorte", "title": "Ajustar 16:9 a Recorte", "desc": "Ajusta la imagen 16:9 perfectamente dentro de cualquier área de recorte sin estirarla.", "image": "assets/demo/19_fitcrop.jpg" },
+      "bezel":            { "label": "Marcos",              "title": "Marcos",                "desc": "Superpone bordes decorativos para un aspecto auténtico de sistemas clásicos retro.", "image": "assets/demo/5_bezel.jpg" },
+      "fitbezel":         { "label": "Ajustar 16:9 a Marco", "title": "Ajustar 16:9 a Marco",  "desc": "Ajusta cualquier pantalla 16:9 en un marco sin cortar la imagen.", "image": "assets/demo/16_fitbezel.jpg" },
+      
+      "shaderbezel":      { "label": "Shader+Marco",        "title": "Shader + Marco",        "desc": "Combina shaders con marcos para un efecto visual más completo.", "image": "assets/demo/6_shaderbezel.jpg" },
+      "shadershapebezel": { "label": "Shader+Forma+Marco",  "title": "Shader + Forma + Marco","desc": "Combina shaders, formas y marcos para el máximo nivel de personalización visual.", "image": "assets/demo/15_shadershapebezel.jpg" },
+      "shadercrop":       { "label": "Shader+Recorte",      "title": "Shader + Recorte",      "desc": "Combina shaders con recortes para ajustar la imagen y el efecto visual.", "image": "assets/demo/7_shadercrop.jpg" },
+      "shadercropform":   { "label": "Shader+Recorte+Forma","title": "Shader + Recorte + Forma","desc": "Combina shaders, recortes y formas para la máxima personalización.", "image": "assets/demo/8_shadercropform.jpg" }
     }
   },
   "features": {
