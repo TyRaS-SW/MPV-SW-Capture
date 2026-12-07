@@ -38,8 +38,8 @@
     "items": {
       "menu":             { "label": "Menu",                "title": "Custom Menu",            "desc": "Access all options with a right-click or ESC. Manage shaders, shapes, crops and more.", "image": "assets/demo/1_menu.jpg" },
       "recording":        { "label": "Recording",           "title": "Recording",              "desc": "Record your gameplay at any time, with the time set in the Setup.", "image": "assets/demo/10_record.jpg" },
-      "escalado":         { "label": "Scaling",             "title": "Input Resolution",       "desc": "Scale the capture up to 4K using CPU or GPU without extra latency.", "image": "assets/demo/17_escalado.jpg" },
-      "temas":            { "label": "Themes",              "title": "Menu Themes",            "desc": "Customize the menu look with 9 different themes, including automatic holiday themes.", "image": "assets/demo/18_temas.jpg" },
+      "escalado":         { "label": "Scaling",             "title": "Input Resolution",       "desc": "Scale the capture up to 4K using CPU or GPU without extra latency.", "image": "assets/demo/17_scale.jpg" },
+      "temas":            { "label": "Themes",              "title": "Menu Themes",            "desc": "Customize the menu look with 9 different themes, including automatic holiday themes.", "image": "assets/demo/18_themes.jpg" },
       
       "fullscreen":       { "label": "Fullscreen",          "title": "Fullscreen",             "desc": "Switch from window to Fullscreen, just by double-clicking or in the menu options.", "image": "assets/demo/12_fullscreen.jpg" },
       "minimode":         { "label": "Mini Mode",           "title": "Mini Mode",              "desc": "Switch to a 30% window + Always on Top. Ideal for keeping an active mini preview.", "image": "assets/demo/13_minimode.jpg" },
