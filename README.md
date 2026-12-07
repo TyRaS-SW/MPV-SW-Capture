@@ -105,12 +105,9 @@ Switch anytime from **AUDIO → AUDIO OUTPUT MODE** in the menu, or from the Set
 
 **Fastest way:** follow the step‑by‑step guide.
 
-👉 **[Installation Guide](https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Installation)**
+👉 **[Installation Guide](https://tyras-sw.github.io/MPV-SW-Capture/?view=install)**
 
 The guide covers everything: downloading the release, running `1_INSTALLER_MSC_First-Usage.cmd`, configuring the app through the Setup tool, and launching MPV‑SW‑Capture for the first time.
-
-Prefer the older manual method?  
-**[MANUAL Install](https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90MANUAL-Installation)**
 
 ---
 
@@ -132,13 +129,6 @@ Prefer the older manual method?
 | *Stretch Window option enabled to fill more of the screen while keeping the capture visible.* | *Example of a combination of Shader + Crop (to 4:3) + Stretch. Crop cannot be mixed with Bezel.* |
 
 > Bezel images included in this project are generic CRT/handheld‑style frames (created/edited for this project) and are not official assets from any console or game. They are decorative overlays only.
-
----
-
-## ❓ FAQ
-
-You can find the Frequently Asked Questions here:  
-**[FAQ](info/FAQ.md)**
 
 ---
 
