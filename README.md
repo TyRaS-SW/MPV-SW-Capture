@@ -9,7 +9,7 @@ A complete, ready‑to‑use **application powered by MPV** for Windows that tur
 > 🎮 Works with **any HDMI console** · 🖥️ Works with **any capture card** — USB or PCI, entry-level or high-end
 
 > **What is MPV‑SW‑Capture?**  
-> It's a full application built on top of MPV — not just a config file. The Lua scripts, interactive ASS menu, external tools, installer, shaders, and bezels are what transform a plain `mpv.exe` into a complete console capture station.
+> It's a full application built on top of MPV — not just a config file. The Lua scripts, interactive menu, external tools, installer, shaders, and bezels are what transform a plain `mpv.exe` into a complete console capture station.
 
 ---
 
@@ -138,7 +138,7 @@ Prefer the older manual method?
 ## ❓ FAQ
 
 You can find the Frequently Asked Questions here:  
-**[FAQ](FAQ.md)**
+**[FAQ](info/FAQ.md)**
 
 ---
 

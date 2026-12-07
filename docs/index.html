@@ -159,7 +159,8 @@ footer .social-links a.support-icon:hover{color:#ea4aaa}
 .demo-row button{background:transparent;border:1.5px solid var(--border-color);color:var(--text-secondary);padding:.3rem .7rem;border-radius:40px;font-weight:600;cursor:pointer;transition:.2s;font-family:inherit;font-size:.75rem;white-space:nowrap;display:inline-flex;align-items:center;gap:.3rem}
 .demo-row button:hover{border-color:var(--accent-gold);color:var(--text-primary)}
 .demo-row button.active-mode{background:var(--accent-primary);border-color:var(--accent-primary);color:var(--text-primary)}
-.demo-row button i,.demo-row button span{font-size:.8rem}
+/* CORRECCIÓN: Estandarizamos el tamaño y alineación de todos los íconos (FontAwesome y Emojis) */
+.demo-row button i{font-size:.8rem;line-height:1;vertical-align:middle;font-style:normal;}
 .btn-auto{background:transparent;border:1.5px solid var(--accent-gold);color:var(--accent-gold);padding:.35rem .9rem;border-radius:40px;font-weight:600;cursor:pointer;transition:.2s;font-family:inherit;font-size:.8rem}
 .btn-auto:hover{background:rgba(200,150,62,.15);border-color:var(--accent-gold-light);color:var(--accent-gold-light)}
 .btn-auto.active{background:var(--accent-gold);color:var(--bg-primary)}
@@ -662,11 +663,16 @@ function crearBoton(item, index) {
   const btn = document.createElement('button');
   btn.dataset.mode = index;
   if (index === 0) btn.classList.add('active-mode');
+  
   const label = t(`demo.items.${item.id}.label`) || item.id;
   const isFa = item.icon.startsWith('fa-');
-  btn.innerHTML = isFa
-    ? `<i class="fas ${item.icon}" style="color:${item.color};"></i> ${label}`
-    : `<span style="font-size:1.1rem;">${item.icon}</span> ${label}`;
+  
+  // Estandarizamos todos los íconos dentro de la etiqueta <i> para que compartan el mismo CSS
+  const iconClass = isFa ? `fas ${item.icon}` : '';
+  const iconStyle = `color:${item.color};${!isFa ? 'font-style:normal;' : ''}`;
+  const iconContent = isFa ? '' : item.icon;
+  
+  btn.innerHTML = `<i class="${iconClass}" style="${iconStyle}">${iconContent}</i> ${label}`;
   btn.addEventListener('click', () => setDemoMode(index));
   return btn;
 }

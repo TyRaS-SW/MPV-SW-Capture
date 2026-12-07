@@ -9,7 +9,7 @@ Una **aplicación completa impulsada por MPV** para Windows, lista para usar, qu
 > 🎮 Funciona con **cualquier consola con HDMI** · 🖥️ Funciona con **cualquier capturadora** — USB o PCI, básica o de gama alta
 
 > **¿Qué es MPV‑SW‑Capture?**  
-> Es una aplicación completa construida sobre MPV — no es solo un archivo de configuración. Los scripts de Lua, el menú ASS interactivo, las herramientas externas, el instalador, los shaders y los bezels son los que transforman un simple `mpv.exe` en una estación de captura de consola completa.
+> Es una aplicación completa construida sobre MPV — no es solo un archivo de configuración. Los scripts de Lua, el menú interactivo, las herramientas externas, el instalador, los shaders y los bezels son los que transforman un simple `mpv.exe` en una estación de captura de consola completa.
 
 ---
 
