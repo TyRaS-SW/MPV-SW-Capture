@@ -1,5 +1,5 @@
 [
   { "code": "en", "label": "EN", "name": "English" },
-  { "code": "es", "label": "ES", "name": "Español" }
+  { "code": "es", "label": "ES", "name": "Español" },
   { "code": "jp", "label": "JP", "name": "日本語" }
 ]
