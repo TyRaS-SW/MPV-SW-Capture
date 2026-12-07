@@ -1,0 +1,139 @@
+{
+  "meta": {
+    "title": "MPV-SW-Capture · 低遅延でコンソールをプレイ",
+    "description": "Windows向けのMPVを搭載した完全なアプリケーション。どんなキャプチャカードでも低遅延のゲーム体験に変換 — シェーダー、フレーム、クロップなど。",
+    "og_title": "MPV-SW-Capture · 低遅延でコンソールをプレイ",
+    "og_description": "Windows向けのMPVを搭載した完全なアプリケーション。どんなHDMIコンソールでも、どんなキャプチャカードでも、最小遅延と無限のカスタマイズでプレイできます。"
+  },
+  "nav": {
+    "features": "機能",
+    "guides": "ガイド",
+    "news": "ニュース",
+    "faq": "FAQ",
+    "readme": "README",
+    "download": "ダウンロード"
+  },
+  "brand": {
+    "github": "GitHub",
+    "discord": "Discord"
+  },
+  "aria": {
+    "menu": "メニュー",
+    "scroll_top": "トップに戻る",
+    "close": "閉じる",
+    "language_selector": "言語セレクター"
+  },
+  "hero": {
+    "subtitle": "Windows向けのMPVを搭載した完全なアプリケーション。どんなキャプチャカードでも低遅延のコンソールゲーム体験に変換 — シェーダー、フレーム、クロップ、テーマ、無限のカスタマイズ付き。",
+    "download": "ダウンロード",
+    "readme": "README",
+    "installation": "インストールガイド",
+    "support": "サポート"
+  },
+  "demo": {
+    "title": "MPV-SW-Captureの実際の動作",
+    "subtitle": "ボタンをクリックしてさまざまな機能を表示するか、自動モードを一時停止します。",
+    "pause": "⏸ 一時停止",
+    "play": "▶ 自動",
+    "items": {
+      "menu":             { "label": "メニュー",                "title": "カスタムメニュー",    "desc": "右クリックまたはESCで全てのオプションにアクセス。シェーダー、シェイプ、クロップなどを管理。", "image": "assets/demo/1_menu_jp.jpg" },
+      "recording":        { "label": "録画",           "title": "録画",             "desc": "いつでもゲームを録画。時間はセットアップで定義。", "image": "assets/demo/10_record_jp.jpg" },
+      "escalado":         { "label": "スケーリング",            "title": "入力解像度", "desc": "CPUまたはGPUを使用してキャプチャを最大4Kまでスケールアップ。追加の遅延なし。", "image": "assets/demo/17_scale_jp.jpg" },
+      "temas":            { "label": "テーマ",               "title": "メニューテーマ",        "desc": "9つの異なるテーマでメニューの外観をカスタマイズ。祝日の自動テーマも含む。", "image": "assets/demo/18_themes_jp.jpg" },
+      
+      "fullscreen":       { "label": "フルスクリーン",   "title": "フルスクリーン",     "desc": "ダブルクリックまたはメニューオプションでウィンドウからフルスクリーンに切り替え。", "image": "assets/demo/12_fullscreen.jpg" },
+      "minimode":         { "label": "ミニモード",           "title": "ミニモード",             "desc": "ウィンドウを画像の30% + 常に表示に変更。小さな画面をアクティブに保つのに最適。", "image": "assets/demo/13_minimode_jp.jpg" },
+      "mirrormode":       { "label": "ミラーモード",         "title": "ミラーモード",           "desc": "画面の内容を水平方向に反転。", "image": "assets/demo/14_mirrormode.jpg" },
+      "stretchwin":       { "label": "ウィンドウを伸ばす",     "title": "ウィンドウを伸ばす",       "desc": "ウィンドウの幅を16:9から21:9に拡大し、画像を伸ばします。", "image": "assets/demo/9_stretchwin.jpg" },
+      "rotation":         { "label": "回転",            "title": "回転",              "desc": "ウィンドウを時計回りまたは反時計回りに回転。", "image": "assets/demo/11_rotation.jpg" },
+      
+      "shader":           { "label": "シェーダー",             "title": "シェーダー",               "desc": "CRT、VHSなどのユニークな視覚効果を適用して、レトロまたはシネマティックな雰囲気に。", "image": "assets/demo/2_shader.jpg" },
+      "shape":            { "label": "シェイプ",              "title": "シェイプ",                "desc": "ウィンドウの形状を変更してユニークなスタイルに。", "image": "assets/demo/3_shape.jpg" },
+      "crop":             { "label": "クロップ",            "title": "クロップ",              "desc": "NSOなどに基づいて、ウィンドウの一部を希望のサイズにトリミング。", "image": "assets/demo/4_crop.jpg" },
+      "fitcrop":          { "label": "16:9をクロップに合わせる", "title": "16:9をクロップに合わせる", "desc": "16:9の画像を引き伸ばさずに、任意のクロップ領域内に完璧に収めます。", "image": "assets/demo/19_fitcrop.jpg" },
+      "bezel":            { "label": "フレーム",              "title": "フレーム",                "desc": "クラシックなレトロシステムの本格的な外観のために装飾的な境界線をオーバーレイ。", "image": "assets/demo/5_bezel.jpg" },
+      "fitbezel":         { "label": "16:9をフレームに合わせる", "title": "16:9をフレームに合わせる",  "desc": "画像を切り取らずに、任意の16:9画面をフレームに合わせます。", "image": "assets/demo/16_fitbezel.jpg" },
+      
+      "shaderbezel":      { "label": "シェーダー+フレーム",        "title": "シェーダー + フレーム",        "desc": "シェーダーとフレームを組み合わせて、より完全な視覚効果を実現。", "image": "assets/demo/6_shaderbezel.jpg" },
+      "shadershapebezel": { "label": "シェーダー+シェイプ+フレーム",  "title": "シェーダー + シェイプ + フレーム","desc": "シェーダー、シェイプ、フレームを組み合わせて、最大レベルの視覚的カスタマイズを実現。", "image": "assets/demo/15_shadershapebezel.jpg" },
+      "shadercrop":       { "label": "シェーダー+クロップ",      "title": "シェーダー + クロップ",      "desc": "シェーダーとクロップを組み合わせて、画像と視覚効果を調整。", "image": "assets/demo/7_shadercrop.jpg" },
+      "shadercropform":   { "label": "シェーダー+クロップ+シェイプ","title": "シェーダー + クロップ + シェイプ","desc": "シェーダー、クロップ、シェイプを組み合わせて最大限のカスタマイズを実現。", "image": "assets/demo/8_shadercropform.jpg" }
+    }
+  },
+  "features": {
+    "title": "主な機能",
+    "cards": [
+      { "title": "最小遅延",            "desc": "MPVがビデオを、ffplayがオーディオを並行して処理し、同期することでほぼ瞬時の応答を実現。" },
+      { "title": "どんなキャプチャカードでも", "desc": "PCに接続されたどんなキャプチャカードにも対応 — USBまたはPCI、基本またはハイエンド。" },
+      { "title": "すぐにプレイ可能",           "desc": "ダウンロード、インストール、数分でプレイ。複雑な設定は不要。キャプチャカードを接続し、実行するだけで、最小遅延でコンソールを楽しめます。" },
+      { "title": "カスタマイズ可能なメニュー",        "desc": "ワンクリックまたはキーでシェーダー、フレーム、クロップ、ウィンドウ設定、録画などにアクセス。" },
+      { "title": "ストリーミングに使いやすい",  "desc": "OBSと互換性があり、配信で優れた体験を提供します。" },
+      { "title": "ユニークな視覚効果",    "desc": "ゲームにユニークなスタイルを。VHS、CRT、アーケード、ビデオゲームなどのシェーダーとシェイプ。" },
+      { "title": "ポータブル",                   "desc": "フォルダを任意の場所にコピーするだけで、再インストールなしで動作。設定を一緒に持ち運べます。" },
+      { "title": "録画とスクリーンショット",       "desc": "30/60/90/120秒を高品質で小さなサイズで録画、またはインスタントスクリーンショットを撮影。" },
+      { "title": "フレームとクロップ",          "desc": "装飾的な境界線をオーバーレイするか、画面を希望のサイズにトリミング。" },
+      { "title": "多言語メニュー",          "desc": "メニューとツールは完全に翻訳済み。JSONファイルで任意の言語を追加可能。" }
+    ]
+  },
+  "guides": {
+    "title": "ガイドとカスタマイズ",
+    "video":  { "title": "カスタムビデオオプション", "desc": "デフォルトのビデオオプションを希望の値でカスタマイズ。", "link": "ビデオマネージャーガイド →" },
+    "bezel":  { "title": "カスタムフレーム",            "desc": "追加したい新しいフレームでカスタマイズ。",                     "link": "フレームマネージャーガイド →" },
+    "obs":    { "title": "OBSとMPV-SW-Capture",           "desc": "OBSとの簡単な互換性のためのツールを使用。",                 "link": "ストリームメニューガイド →" },
+    "menu":   { "title": "メニューガイド",                    "desc": "メニューで利用可能なすべてのオプションをより詳細に説明するガイド。",        "link": "メニューガイド →" },
+    "ffplay": { "title": "FFPlayストリームアシスタント",          "desc": "MPV+FFPlayをOBSに接続するためのツールのみ。",                         "link": "FFPlayストリームアシスタントガイド →" }
+  },
+  "news": {
+    "title": "ニュース",
+    "loading": "最新リリースを読み込み中...",
+    "error": "ニュースの読み込みエラー。GitHubで表示できます。",
+    "no_desc": "説明なし",
+    "view_all": "すべてのリリースを見る"
+  },
+  "faq": {
+    "title": "よくある質問",
+    "cards": [
+      { "title": "なぜOBSではなくMPVを使うのですか？",                       "desc": "MPVは低遅延とより深いカスタマイズ（シェーダー、フレーム、クロップ）を提供し、ゲームに適しています。" },
+      { "title": "USB 3.0は必要ですか？",                                "desc": "最高の品質と安定性のために推奨されますが、必須ではありません。USB 2.0でもパフォーマンスは低下しますが動作します。" },
+      { "title": "プログラム起動時にメニューを開くには？",     "desc": "ウィンドウを右クリックするとメニューが開きます。キーボードの<kbd>ESC</kbd>を押すこともできます — マウスがウィンドウ上にあり、フォーカスされている必要があります。" },
+      { "title": "メニューの言語を変更するには？",                   "desc": "メニューヘッダーの言語バッジをクリックするか、セットアップの言語セレクターを使用します。" },
+      { "title": "スクリーンショットとビデオはどこに保存されますか？",          "desc": "インストール内の<code>_screenshots</code>および<code>_record</code>フォルダに保存されます。" }
+    ],
+    "view_full": "完全なFAQを見る →"
+  },
+  "footer": {
+    "project_by": "プロジェクト by",
+    "license": "MITライセンス",
+    "trademark": "Nintendo SwitchおよびNintendo Switch 2はNintendo Co., Ltd.の商標です。このプロジェクトはNintendoと提携または承認されていません。"
+  },
+  "modal": {
+    "view_github": "GitHubで見る",
+    "loading": "読み込み中...",
+    "error": "ファイルの読み込みエラー。GitHubで直接開いてみてください。"
+  },
+  "modals": {
+    "readme": {
+      "title": "README",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/README.jp.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/README.jp.md"
+    },
+    "faq": {
+      "title": "よくある質問",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/FAQ.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/FAQ.md"
+    },
+    "donate": {
+      "title": "プロジェクトを支援",
+      "url": "https://raw.githubusercontent.com/TyRaS-SW/MPV-SW-Capture/main/info/DONATE.md",
+      "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/blob/main/info/DONATE.md"
+    },
+    "wiki": {
+      "install":    { "title": "Installation Guide",    "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Installation.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Installation" },
+      "video":      { "title": "Video Manager Guide",   "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Video-Manager.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Video-Manager" },
+      "bezel":      { "title": "Bezel Manager Guide",   "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Bezel-Manager.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Bezel-Manager" },
+      "streammenu": { "title": "Stream Menu Guide",     "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90Stream-Menu.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90Stream-Menu" },
+      "menuguide":  { "title": "MSC Menu Guide",        "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90MSC-Menu.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90MSC-Menu" },
+      "ffplay":     { "title": "FFPlay Stream Helper",  "url": "https://raw.githubusercontent.com/wiki/TyRaS-SW/MPV-SW-Capture/Guide%E2%80%90FFPlay-Stream-Helper.md", "github": "https://github.com/TyRaS-SW/MPV-SW-Capture/wiki/Guide%E2%80%90FFPlay-Stream-Helper" }
+    }
+  }
+}
