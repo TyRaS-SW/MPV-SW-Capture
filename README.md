@@ -27,7 +27,7 @@ A complete, ready‑to‑use **application powered by MPV** for Windows that tur
 ## 📋 Features
 
 ### 🎨 Visuals
-- **Shaders** — CRT, VHS, Arcade, Sharpen, Anti‑Aliasing, NSO 5xBRZ, and more.
+- **Shaders** — CRT, VHS, Arcade, Sharpen, Anti‑Aliasing, NSO RPMSC5x, and more.
 - **Shapes** — CRT curvature, keystone, tilt, and other geometry effects. Freely combinable with any shader.
 - **Bezels** — NSO, CRT, handheld, or your own custom bezels, with **Fit Full 16:9 to Bezel**.
 - **Crops** — pixel‑perfect presets for NSO systems (GBA, NES, SNES, N64…) with **Fit Full 16:9 to Crop**.

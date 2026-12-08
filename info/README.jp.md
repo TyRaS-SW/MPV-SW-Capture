@@ -27,7 +27,7 @@ Windows向けの、MPVを搭載した完全ですぐ使えるアプリケーシ�
 ## 📋 機能
 
 ### 🎨 ビジュアル
-- **シェーダー** — CRT、VHS、Arcade、Sharpen、Anti‑Aliasing、NSO 5xBRZなど。
+- **シェーダー** — CRT、VHS、Arcade、Sharpen、Anti‑Aliasing、NSO RPMSC5xなど。
 - **シェイプ** — CRT曲面、キーストーン、傾き、その他のジオメトリ効果。任意のシェーダーと自由に組み合わせ可能。
 - **ベゼル** — NSO、CRT、携帯機、または独自のカスタムベゼル。**Fit Full 16:9 to Bezel**付き。
 - **クロップ** — NSOシステム（GBA、NES、SNES、N64…）向けのピクセルパーフェクトプリセット。**Fit Full 16:9 to Crop**付き。
