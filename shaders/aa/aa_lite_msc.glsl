@@ -1,26 +1,18 @@
 // aa_lite_msc4.glsl v4.3 - for MPV-SW-Capture - By TyRaS-SW
-// Stronger anti-aliasing for STAIR STEPS OF SEVERAL PIXELS (3-4 px, typical of
-// a console image scaled up to the capture size). 17 reads on the luma plane
-// for most pixels (flat areas and protected text exit after 8), 21 on edges.
+// License: MIT (see LICENSE in the root of this repository)
 //
-// v4.3 - fixes the dotted "dirt" around text and HUD:
-//   * MAXEDGE protection now uses the contrast (max - min) of the 9 samples
-//     instead of the gradient at the pixel. The gradient flickered from pixel
-//     to pixel along curved contours, so the protection had holes (the dots).
-//   * Pixels with no edge within 2 px are skipped (the Sobel reads SCALE px
-//     away, so it used to fire on a ring around every strong edge).
-//   * The result is limited to the min/max of the pixels within 2 px, so the
-//     blend can never create a value darker/brighter than its surroundings.
+// Anti-aliasing for stair steps of several pixels (3-4 px, typical of a
+// console image scaled up to the capture size). Uses the luma plane:
+// ~17 reads/pixel (8 on flat areas and protected text, 21 on edges).
 //
 // Tuning guide (change one value at a time):
-//   Steps still visible, long ..... raise SPAN (up to 12)
-//   Steps still visible, 4+ px .... raise SCALE (3.0, 3.5)
-//   Low contrast edges jagged ..... lower THRESHOLD (0.01)
-//   Image looks soft / waxy ....... raise THRESHOLD (0.05), lower SPAN (5) or STRENGTH (0.7)
-//   Corners / thin details round .. lower SPAN (4-5) or lower SCALE (2.0)
-//   Text / HUD still distorted .... lower MAXEDGE (0.10)
-//   Strong game edges not smoothed  raise MAXEDGE (0.20; 1.0 = no protection,
-//   text gets distorted)
+//   Long steps still visible ........ raise SPAN (up to 12)
+//   4+ px steps still visible ....... raise SCALE (3.0, 3.5)
+//   Low-contrast edges jagged ....... lower THRESHOLD (0.01)
+//   Image soft / waxy ............... raise THRESHOLD (0.05), lower SPAN (5) or STRENGTH (0.7)
+//   Corners / thin details rounded .. lower SPAN (4-5) or lower SCALE (2.0)
+//   Text / HUD still distorted ...... lower MAXEDGE (0.10)
+//   Strong edges not smoothed ....... raise MAXEDGE (0.20; 1.0 = no protection, text distorts)
 
 //!PARAM STRENGTH
 //!DESC Blend amount along the edge (0 = off, 1 = full)
