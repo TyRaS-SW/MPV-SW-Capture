@@ -15,14 +15,29 @@ jobs:
       - name: Clone repository
         uses: actions/checkout@v4
 
-      - name: Get latest 5 releases (sorted by date)
+      - name: Get latest 5 releases (sorted by semantic version)
         id: get_releases
         run: |
           curl -s -H "Accept: application/vnd.github.v3+json" \
                -H "Authorization: Bearer ${{ github.token }}" \
-               https://api.github.com/repos/${{ github.repository }}/releases?per_page=5 \
-               | jq '[.[] | {tag: .tag_name, fecha: .published_at, descripcion: .body}] | sort_by(.fecha) | reverse' \
-               > docs/releases.json
+               "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100" \
+               | jq '
+                   def semver_key:
+                     ltrimstr("v")
+                     | split("-") as $parts
+                     | ($parts[0] | split(".") | map(tonumber? // 0)) as $raw
+                     | (($raw + [0,0,0]) | .[0:3])
+                       + [if ($parts | length) > 1 then 0 else 1 end];
+
+                   [ .[]
+                     | select(.draft == false)
+                     | {tag: .tag_name, fecha: .published_at, descripcion: .body}
+                   ]
+                   | sort_by(.tag | semver_key)
+                   | reverse
+                   | .[0:5]
+                 ' \
+                 > docs/releases.json
           echo "Content of docs/releases.json:"
           cat docs/releases.json
 
